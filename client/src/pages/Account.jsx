@@ -6,6 +6,7 @@ import Footer from "../components/home/Footer";
 import { useAuth } from "../context/authContext";
 import { useStore } from "../context/storeContext";
 import { signIn } from "../utils/auth";
+import { getTenantId, getTenantSlug } from "../utils/tenant";
 
 const API_URL = import.meta.env.VITE_API_URL || "";
 const authImage = "https://images.unsplash.com/photo-1585435557343-3b092031a831?auto=format&fit=crop&w=1200&q=85";
@@ -46,9 +47,14 @@ const Account = ({ initialMode = "login" }) => {
   const [addressMessage, setAddressMessage] = useState("");
   const [addressError, setAddressError] = useState("");
   const [addressForm, setAddressForm] = useState({ label: "Home", name: "", phone: "", address: "", city: "", pincode: "", isDefault: false });
+  const [sharedPlatform, setSharedPlatform] = useState(null);
   const navigate = useNavigate();
   const location = useLocation();
   const store = useStore();
+  const unscopedCustomerAuthRoute = /^\/customer\/(?:login|register)\/?$/i.test(window.location.pathname);
+  const hasTenantSelection = Boolean(getTenantId() || getTenantSlug());
+  const checkingStoreContext = unscopedCustomerAuthRoute && !hasTenantSelection && sharedPlatform === null;
+  const storeLinkRequired = unscopedCustomerAuthRoute && !hasTenantSelection && sharedPlatform === true;
 
   useEffect(() => {
     // Login and registration routes share this page and need to reset the form mode.
@@ -57,6 +63,21 @@ const Account = ({ initialMode = "login" }) => {
     setError("");
     setSubmitted(false);
   }, [initialMode]);
+
+  useEffect(() => {
+    if (!unscopedCustomerAuthRoute || hasTenantSelection) return undefined;
+
+    let active = true;
+    fetch(`${API_URL}/api/auth/onboarding-config`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load store configuration.");
+        return response.json();
+      })
+      .then((result) => { if (active) setSharedPlatform(Boolean(result.sharedPlatform)); })
+      .catch(() => { if (active) setSharedPlatform(false); });
+
+    return () => { active = false; };
+  }, [unscopedCustomerAuthRoute, hasTenantSelection, location.key]);
 
   useEffect(() => {
     if (!currentUser || currentUser.role !== "customer") return;
@@ -534,7 +555,7 @@ const Account = ({ initialMode = "login" }) => {
               <p className="text-xs font-semibold text-slate-400">Customer portal</p>
               <Link to="/" className="shrink-0 rounded-full px-3 py-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-50 hover:text-primary">Back to store <ArrowRight className="ml-1 inline h-3.5 w-3.5" /></Link>
             </div>
-            {!checkingSession && !currentUser && <div className="flex rounded-xl bg-slate-100 p-1">
+            {!checkingSession && !currentUser && !checkingStoreContext && !storeLinkRequired && <div className="flex rounded-xl bg-slate-100 p-1">
               <div className="grid w-full grid-cols-2">{[["login", "Sign in"], ["signup", "Create account"]].map(([value, label]) => (
                 <button key={value} type="button" onClick={() => { setMode(value); setSubmitted(false); setForgotOpen(false); }} className={`rounded-lg px-3 py-2.5 text-sm font-semibold transition ${mode === value ? "bg-white text-primary shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>
                   {label}
@@ -543,9 +564,14 @@ const Account = ({ initialMode = "login" }) => {
             </div>}
             <div className="mx-auto max-w-md pt-7">
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">{mode === "login" ? "Welcome back" : "Join the community"}</p>
-              <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">{currentUser ? "Your account" : mode === "login" ? "Sign in to your account" : "Create your account"}</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500">{currentUser ? "Manage your orders and saved products." : mode === "login" ? "Pick up where you left off and keep your orders close." : "A few details to make shopping easier."}</p>
-              {checkingSession ? <div className="mt-8 flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-5 text-sm text-slate-500"><span className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-primary" />Checking your account...</div> : currentUser ? (
+              <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">{storeLinkRequired ? "Open your store link" : currentUser ? "Your account" : mode === "login" ? "Sign in to your account" : "Create your account"}</h2>
+              <p className="mt-2 text-sm leading-6 text-slate-500">{storeLinkRequired ? "This customer panel serves multiple stores. Open the customer URL shared by your store administrator to sign in or create an account." : currentUser ? "Manage your orders and saved products." : mode === "login" ? "Pick up where you left off and keep your orders close." : "A few details to make shopping easier."}</p>
+              {checkingSession ? <div className="mt-8 flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-5 text-sm text-slate-500"><span className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-primary" />Checking your account...</div> : checkingStoreContext ? <div className="mt-8 flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-5 text-sm text-slate-500"><span className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-primary" />Checking store access...</div> : storeLinkRequired ? (
+                <div role="alert" className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  <p className="font-semibold">A store-specific link is required.</p>
+                  <p className="mt-1 leading-6">Ask your store administrator to share the customer link. Store administrators can find it under Store management → Share store.</p>
+                </div>
+              ) : currentUser ? (
                 <div className="mt-8">
                   <div className="flex items-center gap-4 rounded-xl bg-teal-50 p-5">
                     <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary text-lg font-bold text-white">
@@ -677,7 +703,7 @@ const Account = ({ initialMode = "login" }) => {
                   {mode === "login" && <p className="border-t border-slate-100 pt-4 text-center text-sm text-slate-500">Store staff? <Link to="/admin/login" className="font-bold text-primary hover:text-primary-dark">Admin sign in</Link></p>}
                 </form>
               )}
-              {mode === "login" && forgotOpen && !checkingSession && !currentUser && <form onSubmit={requestPasswordReset} className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+              {mode === "login" && forgotOpen && !checkingSession && !checkingStoreContext && !storeLinkRequired && !currentUser && <form onSubmit={requestPasswordReset} className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
                 <h3 className="text-sm font-semibold text-slate-900">Reset your password</h3>
                 <p className="mt-1 text-xs leading-5 text-slate-500">Enter your account email and we&apos;ll send a secure reset link if an account matches.</p>
                 <label className="mt-4 block text-sm font-medium text-slate-700">Email address<input required type="email" autoComplete="email" value={forgotEmail} onChange={(event) => setForgotEmail(event.target.value)} className="mt-2 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 outline-none focus:border-primary" placeholder="you@example.com" /></label>
