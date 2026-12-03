@@ -120,6 +120,12 @@ const restrictPendingTenant = (tenant, request) => {
   return error;
 };
 
+const isPublicCustomerTenantRequest = (request) => {
+  const path = request.originalUrl.split("?")[0];
+  return /^\/api\/catalog(?:\/|$)/.test(path)
+    || /^\/api\/auth\/(?:login(?:\/customer)?|register|signup-otp|forgot-password)$/.test(path);
+};
+
 const tenantDatabaseMiddleware = (request, response, next) => {
   const token = request.cookies?.accessToken;
   let tokenTenantId = "";
@@ -135,7 +141,9 @@ const tenantDatabaseMiddleware = (request, response, next) => {
     request.get("x-tenant-id")?.trim().toLowerCase(),
     request.get("x-tenant-slug")?.trim().toLowerCase(),
   ].filter(Boolean);
-  const requestedIdentifiers = selectedIdentifiers.length ? selectedIdentifiers : [tokenTenantId].filter(Boolean);
+  const requestedIdentifiers = selectedIdentifiers.length
+    ? selectedIdentifiers
+    : isPublicCustomerTenantRequest(request) ? [] : [tokenTenantId].filter(Boolean);
   if (!requestedIdentifiers.length) return next();
   if (!tenantRootConnection || tenantRootConnection.readyState !== 1) {
     return response.status(503).json({

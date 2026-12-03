@@ -17,6 +17,8 @@ const routeTenantSlug = () => {
   return "";
 };
 
+const isUnscopedCustomerAuthRoute = () => /^\/customer\/(?:login|register)\/?$/i.test(window.location.pathname);
+
 export const getTenantRouteBase = () => {
   const match = window.location.pathname.match(/^\/customer\/([^/]+)(?:\/|$)/i);
   const slug = match?.[1]?.trim().toLowerCase();
@@ -43,6 +45,10 @@ export const getTenantSlug = () => {
     selectTenantSlug(queryTenantSlug);
     return queryTenantSlug;
   }
+  if (searchParams.has("tenant") || import.meta.env.VITE_TENANT_ID || isUnscopedCustomerAuthRoute()) {
+    window.localStorage.removeItem("eCartTenantSlug");
+    return "";
+  }
   if (window.location.pathname === "/admin/register" && !queryTenantId && !import.meta.env.VITE_TENANT_ID) {
     window.localStorage.removeItem("eCartTenantSlug");
     return "";
@@ -63,6 +69,10 @@ export const getTenantId = () => {
   }
   if (queryTenantId) window.localStorage.setItem("eCartTenantId", queryTenantId);
   else if (searchParams.has("tenant")) window.localStorage.removeItem("eCartTenantId");
+  if (isUnscopedCustomerAuthRoute() && !searchParams.has("tenant") && !searchParams.has("store")) {
+    window.localStorage.removeItem("eCartTenantId");
+    return import.meta.env.VITE_TENANT_ID?.trim().toLowerCase() || "";
+  }
   if (window.location.pathname === "/admin/register" && !queryTenantId && !import.meta.env.VITE_TENANT_ID) return "";
   return import.meta.env.VITE_TENANT_ID?.trim().toLowerCase()
     || queryTenantId
