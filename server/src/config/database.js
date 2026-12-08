@@ -6,7 +6,7 @@ const databaseOptions = { serverSelectionTimeoutMS: 10000, connectTimeoutMS: 100
 let activeMongoUri = "";
 let databaseSwitching = false;
 
-const connectDatabase = async (mongoUri, superAdminMongoUri, nodeEnv, encryptionKey) => {
+const connectDatabase = async (mongoUri, superAdminMongoUri, nodeEnv, encryptionKey, tenantMongoUri = "") => {
   if (nodeEnv === "production" && !encryptionKey) {
     throw new Error("CUSTOMER_DATABASE_ENCRYPTION_KEY must be configured for each customer API deployment.");
   }
@@ -15,11 +15,15 @@ const connectDatabase = async (mongoUri, superAdminMongoUri, nodeEnv, encryption
   }
   await connectSuperAdminDatabase(superAdminMongoUri);
 
-  const savedUri = superAdminConnection.readyState === 1 && encryptionKey
+  const savedUri = !tenantMongoUri && superAdminConnection.readyState === 1 && encryptionKey
     ? await getSavedUri(encryptionKey)
     : null;
-  const selectedUri = savedUri || mongoUri;
+  const selectedUri = tenantMongoUri ? "" : savedUri || mongoUri;
   if (!selectedUri) {
+    if (tenantMongoUri) {
+      console.log("Shared tenant mode active; a separate MONGO_URI is not required");
+      return;
+    }
     if (nodeEnv === "production") throw new Error("MONGO_URI must be configured before database setup in customer Settings.");
     console.warn("MONGO_URI is not configured. Starting without a database connection.");
     return;

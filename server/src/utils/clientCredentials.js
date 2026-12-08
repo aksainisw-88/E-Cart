@@ -71,7 +71,7 @@ const deleteClientCredential = async (email, env, tenantId) => {
 };
 
 const syncExistingStaffCredentials = async (env) => {
-  if (connection.readyState !== 1) return;
+  if (connection.readyState !== 1 || !env.MONGO_URI || env.TENANT_MONGO_URI) return;
   const User = require("../models/User");
   const deploymentId = deploymentIdFor(env);
   const users = await User.find({ role: { $in: ["admin", "manager", "user"] } }).select("+password email").lean();

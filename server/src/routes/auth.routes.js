@@ -325,7 +325,7 @@ router.post("/admin-signup-otp", async (request, response, next) => {
     } else if (!await ensureNewStoreCanRegister()) {
       return existingStoreResponse(response);
     }
-    if (await User.exists({ email })) {
+    if (!sharedSignup && await User.exists({ email })) {
       return response.status(409).json({ success: false, message: "An account with this email already exists." });
     }
     const OtpModel = sharedSignup ? TenantSignupOtp : AdminSignupOtp;
@@ -387,8 +387,7 @@ router.post("/register/admin-account", async (request, response, next) => {
         return response.status(403).json({ success: false, message: "This signup invitation is invalid, expired, or for a different email address." });
       }
     }
-    if (await User.exists({ email })
-      || await PendingTenantRegistration.exists({ adminEmail: email })
+    if (await PendingTenantRegistration.exists({ adminEmail: email })
       || await Tenant.exists({ adminEmail: email })
       || await Subscription.exists({ email })) {
       return response.status(409).json({ success: false, message: "An account or registration with this email already exists." });

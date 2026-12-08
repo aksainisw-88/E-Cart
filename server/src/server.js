@@ -15,6 +15,7 @@ const startServer = async () => {
       env.SUPER_ADMIN_MONGO_URI,
       env.NODE_ENV,
       env.CUSTOMER_DATABASE_ENCRYPTION_KEY,
+      env.TENANT_MONGO_URI,
     );
     if (env.TENANT_MONGO_URI) await initializeTenantDatabase(env.TENANT_MONGO_URI, env.CUSTOMER_DATABASE_ENCRYPTION_KEY);
     const syncedCredentials = await syncExistingStaffCredentials(env);
