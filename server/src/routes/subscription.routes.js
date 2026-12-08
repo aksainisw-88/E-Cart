@@ -121,8 +121,8 @@ router.post("/request", requireAuth, requireRole("admin"), async (request, respo
       ? await PendingTenantRegistration.findOne({ tenantId, adminEmail: user.email, status: "Pending" })
       : null;
     const store = tenantId ? await StoreSettings.findOne({ key: "default" }).lean() : null;
-    if (tenantId && (!pendingTenant || !store)) {
-      return response.status(400).json({ success: false, message: "Complete store setup before requesting subscription approval." });
+    if (tenantId && (!pendingTenant || !store || !pendingTenant.databaseConfig?.encryptedUri)) {
+      return response.status(400).json({ success: false, message: "Complete store and database setup before requesting subscription approval." });
     }
     let planDetails = {
       plan: parsed.data.plan,

@@ -68,7 +68,7 @@ const AdminStoreSetup = () => {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Unable to save store details.");
-      navigate("/admin/subscription-registration", { replace: true });
+      navigate("/admin/database-setup", { replace: true });
     } catch (requestError) {
       setError(requestError instanceof TypeError ? "Unable to reach the server. Please try again." : requestError.message);
     } finally {
@@ -81,9 +81,9 @@ const AdminStoreSetup = () => {
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-primary"><Store className="h-5 w-5" /></span>
-          <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Step 2 of 3</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Set up your store</h1></div>
+          <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Step 2 of 4</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Set up your store</h1></div>
         </div>
-        <p className="mt-3 text-sm leading-6 text-slate-500">Add your business profile. Database credentials are securely managed by the platform and are not needed here.</p>
+        <p className="mt-3 text-sm leading-6 text-slate-500">Add your business profile, then connect the MongoDB database for this store.</p>
         <form onSubmit={submit} className="mt-7 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium text-slate-700 sm:col-span-2">Store name
@@ -135,7 +135,7 @@ const AdminStoreSetup = () => {
           {!segmentsError && segments.length === 0 && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">No business types are currently available.</p>}
           {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
           <div className="flex justify-end border-t border-slate-100 pt-5">
-            <button type="submit" disabled={busy || !segments.length} className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-white disabled:opacity-60">{busy ? "Saving..." : "Continue to subscription"}<ArrowRight className="h-4 w-4" /></button>
+            <button type="submit" disabled={busy || !segments.length} className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-white disabled:opacity-60">{busy ? "Saving..." : "Continue to database setup"}<ArrowRight className="h-4 w-4" /></button>
           </div>
         </form>
       </div>

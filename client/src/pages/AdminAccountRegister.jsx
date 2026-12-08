@@ -128,16 +128,16 @@ const AdminAccountRegister = () => {
           <div className="max-w-md py-12">
             <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-200/20"><ShieldCheck className="h-6 w-6" /></span>
             <h1 className="mt-6 text-3xl font-semibold leading-tight">Start with your admin account.</h1>
-            <p className="mt-3 text-sm leading-6 text-white/65">Your business workspace stays restricted until the store setup, subscription review, and license activation are complete.</p>
+            <p className="mt-3 text-sm leading-6 text-white/65">Your business workspace stays restricted until the store setup, database connection, subscription review, and license activation are complete.</p>
           </div>
           <p className="text-xs text-white/45">Each business is provisioned in its own database.</p>
         </div>
         <div className="px-6 py-8 sm:px-10 sm:py-12 lg:px-12 lg:py-14">
           <div className="flex justify-end"><Link to="/" className="text-xs font-semibold text-slate-400 transition hover:text-primary">Back to store</Link></div>
           <div className="mx-auto mt-8 max-w-xl">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Step 1 of 3</p>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Step 1 of 4</p>
             <h2 className="mt-2 text-2xl font-bold text-slate-900 sm:text-3xl">Create your admin account</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-500">{invitationToken ? "Complete the account and store setup for your E-Cart signup invitation." : "Verify your email, then continue to store setup."}</p>
+            <p className="mt-2 text-sm leading-6 text-slate-500">{invitationToken ? "Complete the account, store, and database setup for your E-Cart signup invitation." : "Verify your email, then set up your store and connect its database."}</p>
             {invitationState === "checking" && <p className="mt-3 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-600">Verifying signup invitation...</p>}
             {invitationState === "valid" && <p className="mt-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Invitation verified. This signup will be linked to your inquiry.</p>}
             <form onSubmit={submit} className="mt-6 space-y-4">

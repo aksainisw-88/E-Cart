@@ -58,7 +58,7 @@ router.get("/status", async (request, response, next) => {
     if (tenant) {
       return response.json({
         success: true,
-        data: { connected: true, configuredInSettings: true, databaseName: tenant.databaseName },
+        data: { connected: true, configuredInSettings: true, databaseName: tenant.databaseConfig?.databaseName || tenant.databaseName },
       });
     }
     const encryptionKey = request.app.locals.env.CUSTOMER_DATABASE_ENCRYPTION_KEY;

@@ -16,7 +16,7 @@ const startServer = async () => {
       env.NODE_ENV,
       env.CUSTOMER_DATABASE_ENCRYPTION_KEY,
     );
-    if (env.TENANT_MONGO_URI) await initializeTenantDatabase(env.TENANT_MONGO_URI);
+    if (env.TENANT_MONGO_URI) await initializeTenantDatabase(env.TENANT_MONGO_URI, env.CUSTOMER_DATABASE_ENCRYPTION_KEY);
     const syncedCredentials = await syncExistingStaffCredentials(env);
     if (syncedCredentials) console.log(`Verified ${syncedCredentials} existing staff credential(s) in the Super Admin database`);
 

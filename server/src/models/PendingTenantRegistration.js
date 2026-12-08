@@ -1,6 +1,13 @@
 const mongoose = require("mongoose");
 const { connection } = require("../config/superAdminDatabase");
 
+const databaseConfigSchema = new mongoose.Schema({
+  encryptedUri: { type: String, required: true },
+  iv: { type: String, required: true },
+  authTag: { type: String, required: true },
+  databaseName: { type: String, required: true, trim: true },
+}, { _id: false });
+
 const pendingTenantRegistrationSchema = new mongoose.Schema({
   tenantId: { type: String, required: true, unique: true, trim: true, lowercase: true },
   leadId: { type: String, trim: true, default: "" },
@@ -10,6 +17,7 @@ const pendingTenantRegistrationSchema = new mongoose.Schema({
   businessType: { type: String, trim: true, default: "" },
   adminName: { type: String, required: true, trim: true, maxlength: 80 },
   adminEmail: { type: String, required: true, lowercase: true, trim: true },
+  databaseConfig: { type: databaseConfigSchema, default: null },
   ownerPhone: { type: String, trim: true, maxlength: 30, default: "" },
   phone: { type: String, trim: true, maxlength: 30, default: "" },
   storeEmail: { type: String, lowercase: true, trim: true, default: "" },

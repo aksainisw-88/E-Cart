@@ -948,8 +948,10 @@ router.get("/me", requireAuth, async (request, response, next) => {
     if (["admin", "manager", "user"].includes(user.role)) {
       serializedUser.subscription = await getSubscriptionForAuthentication(user);
     }
-    const onboardingComplete = user.role !== "admin" || Boolean(await StoreSettings.exists({ key: "default" }));
-    return response.json({ success: true, user: serializedUser, onboardingComplete });
+    const storeSetupComplete = user.role !== "admin" || Boolean(await StoreSettings.exists({ key: "default" }));
+    const tenant = getCurrentTenant();
+    const databaseSetupComplete = !tenant || tenant.status !== "Pending" || Boolean(tenant.databaseConfig?.encryptedUri);
+    return response.json({ success: true, user: serializedUser, onboardingComplete: storeSetupComplete, databaseSetupComplete });
   } catch (error) {
     return next(error);
   }

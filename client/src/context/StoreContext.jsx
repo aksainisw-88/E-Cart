@@ -42,7 +42,7 @@ export const StoreProvider = ({ children }) => {
   }, [store.theme]);
 
   useEffect(() => {
-    document.title = ["/admin/register", "/admin/store-setup"].includes(location.pathname)
+    document.title = ["/admin/register", "/admin/store-setup", "/admin/database-setup"].includes(location.pathname)
       ? "E-Cart"
       : store.name || "E-Cart";
   }, [location.pathname, store.name]);

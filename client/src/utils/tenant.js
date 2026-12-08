@@ -1,5 +1,5 @@
 const adminRouteNames = new Set([
-  "login", "register", "reset-password", "store-setup", "subscription-registration",
+  "login", "register", "reset-password", "store-setup", "database-setup", "subscription-registration",
   "reports", "sales-transactions", "products", "inventory", "categories", "tax-categories",
   "users", "customers", "orders", "returns", "transaction-returns", "sales-return",
   "replacements", "purchase-return", "pos", "purchase-entry", "vendors", "payments",

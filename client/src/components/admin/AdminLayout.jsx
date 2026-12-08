@@ -59,7 +59,7 @@ const AdminLayout = () => {
         if (!response.ok) throw new Error(result.message);
         return result;
       })
-      .then(({ user, onboardingComplete }) => {
+      .then(({ user, onboardingComplete, databaseSetupComplete }) => {
         if (!active) return;
         if (!["admin", "manager", "user"].includes(user.role)) {
           navigate("/admin/login", { replace: true, state: { from: requestedAdminPath.current } });
@@ -69,6 +69,8 @@ const AdminLayout = () => {
         setAuthState("authorized");
         if (!onboardingComplete) {
           navigate("/admin/store-setup", { replace: true });
+        } else if (!databaseSetupComplete) {
+          navigate("/admin/database-setup", { replace: true });
         } else if (!user.subscription?.active) {
           navigate("/admin/subscription-registration", { replace: true });
         } else if (requestedAdminPath.current.split("?")[0] === "/admin/store-setup") {

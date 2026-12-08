@@ -1,13 +1,17 @@
 const { AsyncLocalStorage } = require("async_hooks");
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 const Tenant = require("../models/Tenant");
 const PendingTenantRegistration = require("../models/PendingTenantRegistration");
 
 const tenantContext = new AsyncLocalStorage();
 let tenantRootConnection;
 const initializedDatabases = new Map();
+const tenantConnections = new Map();
+let tenantDatabaseEncryptionKey = "";
 
-const initializeTenantDatabase = async (uri) => {
+const initializeTenantDatabase = async (uri, encryptionKey = "") => {
+  tenantDatabaseEncryptionKey = encryptionKey;
   if (!uri) return;
   if (tenantRootConnection?.readyState === 1) return;
   tenantRootConnection = await mongoose.createConnection(uri, {
@@ -37,6 +41,48 @@ const getTenantModel = (modelName) => {
   return context.connection.model(modelName, baseModel.schema, baseModel.collection.collectionName);
 };
 
+const decryptTenantUri = (config) => {
+  if (!tenantDatabaseEncryptionKey) {
+    throw new Error("Tenant database encryption is not configured on this API.");
+  }
+  const key = crypto.createHash("sha256").update(`tenant-database:${tenantDatabaseEncryptionKey}`).digest();
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(config.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(config.authTag, "base64"));
+  return Buffer.concat([
+    decipher.update(Buffer.from(config.encryptedUri, "base64")),
+    decipher.final(),
+  ]).toString("utf8");
+};
+
+const getTenantConnection = async (tenant) => {
+  if (!tenant.databaseConfig?.encryptedUri) {
+    return tenantRootConnection.useDb(tenant.databaseName, { useCache: true });
+  }
+  const current = tenantConnections.get(tenant.tenantId);
+  if (current?.readyState === 1) return current;
+  if (current?.then) return current;
+
+  const uri = decryptTenantUri(tenant.databaseConfig);
+  const connectionPromise = mongoose.createConnection(uri, {
+    serverSelectionTimeoutMS: 10000,
+    connectTimeoutMS: 10000,
+  }).asPromise();
+  tenantConnections.set(tenant.tenantId, connectionPromise);
+  try {
+    const connection = await connectionPromise;
+    tenantConnections.set(tenant.tenantId, connection);
+    return connection;
+  } catch (error) {
+    tenantConnections.delete(tenant.tenantId);
+    throw error;
+  }
+};
+
+const cacheTenantDatabaseConnection = (tenantId, connection) => {
+  tenantConnections.set(tenantId, connection);
+  initializedDatabases.delete(tenantId);
+};
+
 const createTenantModel = (modelName, schema) => {
   const baseModel = mongoose.models[modelName] || mongoose.model(modelName, schema);
   return new Proxy(baseModel, {
@@ -50,22 +96,29 @@ const createTenantModel = (modelName, schema) => {
   });
 };
 
-const runWithTenant = (tenant, callback) => {
-  const connection = tenantRootConnection.useDb(tenant.databaseName, { useCache: true });
-  let initialization = initializedDatabases.get(tenant.databaseName);
+const runWithTenant = async (tenant, callback) => {
+  const connection = await getTenantConnection(tenant);
+  let initialization = initializedDatabases.get(tenant.tenantId);
   if (!initialization) {
     initialization = Promise.resolve().then(async () => {
       const modelNames = mongoose.connection.modelNames();
       const models = modelNames.map((name) => getTenantModelForConnection(connection, name));
       await Promise.all(models.map((model) => model.init()));
     });
-    initializedDatabases.set(tenant.databaseName, initialization);
-    initialization.catch(() => initializedDatabases.delete(tenant.databaseName));
+    initializedDatabases.set(tenant.tenantId, initialization);
+    initialization.catch(() => initializedDatabases.delete(tenant.tenantId));
   }
   return tenantContext.run({ tenantId: tenant.tenantId, connection, tenant }, async () => {
     await initialization;
     return callback();
   });
+};
+
+const closeTenantDatabaseConnection = async (tenantId) => {
+  initializedDatabases.delete(tenantId);
+  const connection = await tenantConnections.get(tenantId);
+  tenantConnections.delete(tenantId);
+  if (connection?.readyState === 1) await connection.close();
 };
 
 const getTenantModelForConnection = (connection, modelName) => {
@@ -102,6 +155,7 @@ const resolveTenant = async (tenantId) => {
 const isTenantOnboardingRequest = (request) => {
   const path = request.originalUrl.split("?")[0];
   return /^\/api\/auth\/(?:login\/admin|me|logout|admin-store-setup|admin-forgot-password|admin-reset-password|forgot-password|reset-password)$/.test(path)
+    || /^\/api\/tenant-database(?:\/status)?$/.test(path)
     || /^\/api\/subscription\/(?:status|plans|request|activate)$/.test(path)
     || (request.method === "GET" && path === "/api/business-segments");
 };
@@ -173,6 +227,8 @@ const tenantDatabaseMiddleware = (request, response, next) => {
 module.exports = {
   createTenantModel,
   assertTenantDatabaseEmpty,
+  cacheTenantDatabaseConnection,
+  closeTenantDatabaseConnection,
   getCurrentTenant,
   getCurrentTenantId,
   initializeTenantDatabase,

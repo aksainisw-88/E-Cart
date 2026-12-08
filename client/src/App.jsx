@@ -35,6 +35,7 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminRegister from "./pages/AdminRegister";
 import AdminTransactionReturns from "./pages/AdminTransactionReturns";
 import AdminStoreSetup from "./pages/AdminStoreSetup";
+import AdminDatabaseSetup from "./pages/AdminDatabaseSetup";
 import AdminShareStore from "./pages/AdminShareStore";
 import TenantPathEntry from "./components/TenantPathEntry";
 
@@ -96,6 +97,7 @@ function App() {
         <Route path="/admin/:tenantSlug" element={<TenantPathEntry redirectTo="/admin" />} />
         <Route path="/admin" element={<AdminLayout />}>
           <Route path="store-setup" element={<AdminStoreSetup />} />
+          <Route path="database-setup" element={<AdminDatabaseSetup />} />
           <Route path="subscription-registration" element={<AdminSection section="settings" />} />
           <Route index element={<AdminDashboardOverview />} />
           <Route path="reports" element={<AdminReports />} />

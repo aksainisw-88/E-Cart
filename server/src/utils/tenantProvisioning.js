@@ -21,6 +21,7 @@ const createTenantForSubscription = async (subscription, enabled, registeredTena
     tenantId: resolvedTenantId,
     ...(pendingRegistration?.slug ? { slug: pendingRegistration.slug } : {}),
     databaseName,
+    ...(pendingRegistration?.databaseConfig ? { databaseConfig: pendingRegistration.databaseConfig } : {}),
     businessName: pendingRegistration?.businessName || subscription.business,
     businessType: pendingRegistration?.businessType || "",
     adminEmail: subscription.email,

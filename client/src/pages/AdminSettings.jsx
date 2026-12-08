@@ -365,6 +365,7 @@ const AdminSettings = () => {
   return (
     <div className="mx-auto max-w-275">
       <div>
+        {isSubscriptionRegistration && <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Step 4 of 4</p>}
         <p className="text-sm font-medium text-primary">Admin workspace</p>
         <h1 className="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">{isSubscriptionRegistration ? "Subscription registration" : "Settings"}</h1>
         <p className="mt-2 text-sm text-slate-500">{isSubscriptionRegistration ? "Choose a plan, submit your request for Super Admin review, and activate your approved license." : "Manage your admin profile and workspace preferences."}</p>
