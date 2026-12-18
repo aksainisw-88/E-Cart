@@ -176,7 +176,8 @@ const restrictPendingTenant = (tenant, request) => {
 
 const isPublicCustomerTenantRequest = (request) => {
   const path = request.originalUrl.split("?")[0];
-  return /^\/api\/catalog(?:\/|$)/.test(path)
+  return /^\/api\/super-admin(?:\/|$)/.test(path)
+    || /^\/api\/catalog(?:\/|$)/.test(path)
     || path === "/api/auth/onboarding-config"
     || /^\/api\/auth\/(?:login(?:\/customer)?|register|signup-otp|forgot-password)$/.test(path);
 };

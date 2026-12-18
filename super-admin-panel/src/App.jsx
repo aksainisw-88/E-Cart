@@ -115,9 +115,16 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authState, setAuthState] = useState("checking");
   const [superAdmin, setSuperAdmin] = useState(null);
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get("token") || "");
+  const [authMode, setAuthMode] = useState("login");
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [confirmResetPassword, setConfirmResetPassword] = useState("");
+  const [developmentResetUrl, setDevelopmentResetUrl] = useState("");
   const [authError, setAuthError] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [authSubmitting, setAuthSubmitting] = useState(false);
   const [loadingClients, setLoadingClients] = useState(false);
 
   const refreshSubscriptions = async () => {
@@ -156,6 +163,11 @@ function App() {
   };
 
   useEffect(() => {
+    if (resetToken) {
+      window.history.replaceState({}, "", window.location.pathname);
+      setAuthState("signed-out");
+      return undefined;
+    }
     let active = true;
     apiRequest("/api/super-admin/me")
       .then(async (result) => {
@@ -235,6 +247,8 @@ function App() {
   const signIn = async (event) => {
     event.preventDefault();
     setAuthError("");
+    setAuthMessage("");
+    setAuthSubmitting(true);
     try {
       const result = await apiRequest("/api/super-admin/login", {
         method: "POST",
@@ -250,6 +264,56 @@ function App() {
       }
     } catch (error) {
       setAuthError(error.message);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const requestPasswordReset = async (event) => {
+    event.preventDefault();
+    setAuthError("");
+    setAuthMessage("");
+    setDevelopmentResetUrl("");
+    setAuthSubmitting(true);
+    try {
+      const result = await apiRequest("/api/super-admin/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email: loginEmail }),
+      });
+      setAuthMessage(result.message);
+      setDevelopmentResetUrl(result.developmentResetUrl || "");
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const submitPasswordReset = async (event) => {
+    event.preventDefault();
+    setAuthError("");
+    setAuthMessage("");
+    if (resetPassword !== confirmResetPassword) {
+      setAuthError("The passwords do not match.");
+      return;
+    }
+
+    setAuthSubmitting(true);
+    try {
+      const result = await apiRequest("/api/super-admin/reset-password", {
+        method: "POST",
+        body: JSON.stringify({ token: resetToken, password: resetPassword }),
+      });
+      setAuthMessage(result.message);
+      setResetToken("");
+      setResetPassword("");
+      setConfirmResetPassword("");
+      setAuthMode("login");
+      window.history.replaceState({}, "", window.location.pathname);
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthSubmitting(false);
     }
   };
 
@@ -443,17 +507,49 @@ function App() {
   }
 
   if (authState !== "authorized") {
+    if (resetToken) {
+      return (
+        <main className="login-page">
+          <form className="login-card" onSubmit={submitPasswordReset}>
+            <div className="eyebrow">E-CART PLATFORM</div>
+            <h1>Reset your password</h1>
+            <p>Choose a new password for your super-admin account.</p>
+            {authError && <p role="alert" className="login-error">{authError}</p>}
+            <label>New password<input required type="password" autoComplete="new-password" minLength={8} maxLength={128} value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} /></label>
+            <label>Confirm new password<input required type="password" autoComplete="new-password" minLength={8} maxLength={128} value={confirmResetPassword} onChange={(event) => setConfirmResetPassword(event.target.value)} /></label>
+            <button className="button button-primary" type="submit" disabled={authSubmitting}>{authSubmitting ? "Updating..." : "Update password"}</button>
+            <button className="login-text-button" type="button" onClick={() => { setResetToken(""); setAuthError(""); }}>Back to sign in</button>
+          </form>
+        </main>
+      );
+    }
     return (
       <main className="login-page">
-        <form className="login-card" onSubmit={signIn}>
-          <div className="eyebrow">E-CART PLATFORM</div>
-          <h1>Super Admin sign in</h1>
-          <p>Sign in with the super-admin account provisioned on the API.</p>
-          {authError && <p role="alert" className="login-error">{authError}</p>}
-          <label>Email<input required type="email" autoComplete="username" value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} /></label>
-          <label>Password<input required type="password" autoComplete="current-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} /></label>
-          <button className="button button-primary" type="submit">Sign in</button>
-        </form>
+        {authMode === "forgot" ? (
+          <form className="login-card" onSubmit={requestPasswordReset}>
+            <div className="eyebrow">E-CART PLATFORM</div>
+            <h1>Forgot password?</h1>
+            <p>Enter your super-admin email and we?ll send a password reset link if an account exists.</p>
+            {authError && <p role="alert" className="login-error">{authError}</p>}
+            {authMessage && <p role="status" className="login-message">{authMessage}</p>}
+            {developmentResetUrl && <a className="login-reset-link" href={developmentResetUrl}>Open development reset link</a>}
+            <label>Email<input required type="email" autoComplete="username" value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} /></label>
+            <button className="button button-primary" type="submit" disabled={authSubmitting}>{authSubmitting ? "Sending..." : "Send reset link"}</button>
+            <button className="login-text-button" type="button" onClick={() => { setAuthMode("login"); setAuthError(""); setAuthMessage(""); }}>Back to sign in</button>
+          </form>
+        ) : (
+          <form className="login-card" onSubmit={signIn}>
+            <div className="eyebrow">E-CART PLATFORM</div>
+            <h1>Super Admin sign in</h1>
+            <p>Sign in with the super-admin account provisioned on the API.</p>
+            {authError && <p role="alert" className="login-error">{authError}</p>}
+            {authMessage && <p role="status" className="login-message">{authMessage}</p>}
+            <label>Email<input required type="email" autoComplete="username" value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} /></label>
+            <label>Password<input required type="password" autoComplete="current-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} /></label>
+            <button className="button button-primary" type="submit" disabled={authSubmitting}>{authSubmitting ? "Signing in..." : "Sign in"}</button>
+            <button className="login-text-button" type="button" onClick={() => { setAuthMode("forgot"); setAuthError(""); setAuthMessage(""); }}>Forgot password?</button>
+          </form>
+        )}
       </main>
     );
   }

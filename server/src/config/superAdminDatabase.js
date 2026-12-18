@@ -10,6 +10,7 @@ const connectSuperAdminDatabase = async (uri) => {
 
   await connection.openUri(uri);
   const SuperAdmin = require("../models/SuperAdmin");
+  const SuperAdminPasswordReset = require("../models/SuperAdminPasswordReset");
   const Subscription = require("../models/Subscription");
   const SubscriptionRequest = require("../models/SubscriptionRequest");
   const SubscriptionPlan = require("../models/SubscriptionPlan");
@@ -22,6 +23,7 @@ const connectSuperAdminDatabase = async (uri) => {
   const Lead = require("../models/Lead");
   const collections = [
     { name: SuperAdmin.collection.collectionName, model: SuperAdmin },
+    { name: SuperAdminPasswordReset.collection.collectionName, model: SuperAdminPasswordReset },
     { name: Subscription.collection.collectionName, model: Subscription },
     { name: SubscriptionRequest.collection.collectionName, model: SubscriptionRequest },
     { name: SubscriptionPlan.collection.collectionName, model: SubscriptionPlan },
@@ -39,6 +41,7 @@ const connectSuperAdminDatabase = async (uri) => {
   }
   await Promise.all([
     SuperAdmin.createIndexes(),
+    SuperAdminPasswordReset.createIndexes(),
     Subscription.createIndexes(),
     SubscriptionRequest.createIndexes(),
     SubscriptionPlan.createIndexes(),

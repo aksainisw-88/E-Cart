@@ -9,10 +9,12 @@ const SubscriptionPlan = require("../models/SubscriptionPlan");
 const SubscriptionRequest = require("../models/SubscriptionRequest");
 const BusinessSegment = require("../models/BusinessSegment");
 const SuperAdmin = require("../models/SuperAdmin");
+const SuperAdminPasswordReset = require("../models/SuperAdminPasswordReset");
 const { createTenantForSubscription } = require("../utils/tenantProvisioning");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { requireSuperAdminDatabase } = require("../config/superAdminDatabase");
 const { addBillingPeriod, today } = require("../utils/subscription");
+const { isEmailConfigured, sendPasswordResetLink } = require("../utils/email");
 const Tenant = require("../models/Tenant");
 const PendingTenantRegistration = require("../models/PendingTenantRegistration");
 
@@ -23,6 +25,12 @@ const credentialsSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8).max(128),
 });
+const forgotPasswordSchema = z.object({ email: z.string().trim().email() });
+const resetPasswordSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/),
+  password: z.string().min(8).max(128),
+});
+const hashResetToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
 const createSubscriptionSchema = z.object({
   name: z.string().trim().min(2).max(80),
   business: z.string().trim().min(2).max(120),
@@ -163,6 +171,97 @@ const makeCredentials = () => {
     licenseKey: makeLicenseKey(),
   };
 };
+
+router.post("/forgot-password", async (request, response, next) => {
+  try {
+    const parsed = forgotPasswordSchema.safeParse(request.body);
+    if (!parsed.success) return response.status(400).json({ success: false, message: "Enter a valid email address." });
+
+    const env = request.app.locals.env;
+    const genericResponse = {
+      success: true,
+      message: "If a super-admin account exists for that email, a reset link will be sent.",
+    };
+    if (env.NODE_ENV === "production" && !isEmailConfigured(env)) {
+      return response.status(503).json({ success: false, message: "Password reset email delivery is not configured." });
+    }
+    if (!env.SUPER_ADMIN_PANEL_URL) {
+      return response.status(503).json({ success: false, message: "The super-admin panel URL is not configured." });
+    }
+
+    const user = await SuperAdmin.findOne({ email: parsed.data.email.toLowerCase() }).select("_id email");
+    if (!user) return response.json(genericResponse);
+
+    const existingReset = await SuperAdminPasswordReset.findOne({ superAdmin: user._id });
+    if (existingReset && Date.now() - existingReset.createdAt.getTime() < 60_000) {
+      return response.json(genericResponse);
+    }
+
+    const token = crypto.randomBytes(32).toString("hex");
+    const resetUrl = new URL("/", env.SUPER_ADMIN_PANEL_URL);
+    resetUrl.searchParams.set("token", token);
+    await SuperAdminPasswordReset.findOneAndUpdate(
+      { superAdmin: user._id },
+      { tokenHash: hashResetToken(token), expiresAt: new Date(Date.now() + 60 * 60_000) },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+    try {
+      const sent = await sendPasswordResetLink(user.email, resetUrl.toString(), env);
+      return response.json({ ...genericResponse, ...(!sent ? { developmentResetUrl: resetUrl.toString() } : {}) });
+    } catch (error) {
+      await SuperAdminPasswordReset.deleteOne({ superAdmin: user._id, tokenHash: hashResetToken(token) });
+      throw error;
+    }
+  } catch (error) {
+    if (error.message === "Email delivery is not configured.") {
+      return response.status(503).json({ success: false, message: "Password reset email delivery is not configured." });
+    }
+    return next(error);
+  }
+});
+
+router.post("/reset-password", async (request, response, next) => {
+  try {
+    const parsed = resetPasswordSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return response.status(400).json({ success: false, message: "Enter a valid reset link and a password of at least 8 characters." });
+    }
+
+    const reset = await SuperAdminPasswordReset.findOne({
+      tokenHash: hashResetToken(parsed.data.token),
+      expiresAt: { $gt: new Date() },
+    });
+    if (!reset) {
+      return response.status(400).json({ success: false, message: "This reset link is invalid or expired. Request a new one." });
+    }
+
+    const user = await SuperAdmin.findById(reset.superAdmin);
+    if (!user) {
+      await reset.deleteOne();
+      return response.status(400).json({ success: false, message: "This reset link is invalid or expired. Request a new one." });
+    }
+
+    const claimedReset = await SuperAdminPasswordReset.findOneAndDelete({
+      _id: reset._id,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!claimedReset) {
+      return response.status(400).json({ success: false, message: "This reset link is invalid or expired. Request a new one." });
+    }
+
+    user.password = await bcrypt.hash(parsed.data.password, 12);
+    await user.save();
+    const env = request.app.locals.env;
+    response.clearCookie("accessToken", {
+      httpOnly: true,
+      sameSite: env.NODE_ENV === "production" ? "none" : "lax",
+      secure: env.NODE_ENV === "production",
+    });
+    return response.json({ success: true, message: "Password updated. Sign in with your new password." });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 router.post("/login", async (request, response, next) => {
   try {
