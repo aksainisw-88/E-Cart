@@ -124,6 +124,7 @@ const publicSubscription = (subscription) => {
     paymentStatus: subscription.paymentStatus,
     status: subscription.status === "Active" && subscription.validTill < currentDate ? "Expired" : subscription.status,
     plan: subscription.plan,
+    isTrial: Boolean(subscription.isTrial),
     billingDays: getBillingDays(subscription.billingDays, subscription.billingInterval),
     billingInterval: subscription.billingInterval || "yearly",
     history: subscription.history,
@@ -162,6 +163,7 @@ const publicSubscriptionRequest = (purchaseRequest) => ({
   storeLogo: purchaseRequest.storeLogo,
   theme: purchaseRequest.theme,
   plan: purchaseRequest.plan,
+  isTrial: Boolean(purchaseRequest.isTrial),
   planId: purchaseRequest.planId?.toString() || "",
   billingDays: getBillingDays(purchaseRequest.billingDays, purchaseRequest.billingInterval),
   billingInterval: purchaseRequest.billingInterval || "yearly",
@@ -456,6 +458,14 @@ router.post("/requests/:id/approve", async (request, response, next) => {
       return response.status(409).json({ success: false, message: "This request is no longer pending. Refresh the requests list." });
     }
 
+    if (purchaseRequest.isTrial && (parsed.data.amount !== 0 || parsed.data.paidNow !== 0)) {
+      await SubscriptionRequest.updateOne(
+        { _id: purchaseRequest._id, status: "Processing" },
+        { $set: { status: "Pending" } },
+      );
+      return response.status(400).json({ success: false, message: "A free-trial request must be approved with a zero amount and zero payment." });
+    }
+
     if (await Subscription.exists({ email: purchaseRequest.email })) {
       await SubscriptionRequest.updateOne(
         { _id: purchaseRequest._id, status: "Processing" },
@@ -470,13 +480,16 @@ router.post("/requests/:id/approve", async (request, response, next) => {
     const validTillDate = addBillingPeriod(currentDate, billingDays);
     const credentials = makeCredentials();
     const { amount, paidNow } = parsed.data;
-    const paymentStatus = paidNow >= amount ? "Paid" : paidNow > 0 ? "Partial" : "Unpaid";
+    const paymentStatus = purchaseRequest.isTrial
+      ? "Trial"
+      : paidNow >= amount ? "Paid" : paidNow > 0 ? "Partial" : "Unpaid";
     subscription = await Subscription.create({
       name: purchaseRequest.name,
       business: purchaseRequest.business,
       email: purchaseRequest.email,
       phone: purchaseRequest.phone,
       plan: purchaseRequest.plan,
+      isTrial: Boolean(purchaseRequest.isTrial),
       billingDays,
       billingInterval,
       amount,
@@ -511,7 +524,11 @@ router.post("/requests/:id/approve", async (request, response, next) => {
     return response.status(201).json({
       success: true,
       data: { ...publicSubscription(subscription), tenantId: tenant?.tenantId || "", licenseKey: credentials.licenseKey },
-      message: tenant
+      message: purchaseRequest.isTrial
+        ? tenant && purchaseRequest.tenantId
+          ? "Free trial approved for 15 days. Save the tenant ID and license key; the license key will not be shown again."
+          : "Free trial approved for 15 days. Copy the license key now; it will not be shown again."
+        : tenant
         ? "Request approved. Save the tenant ID and license key; the license key will not be shown again."
         : "Request approved. Copy the license key now; it will not be shown again.",
     });

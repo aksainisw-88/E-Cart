@@ -215,6 +215,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .payment-paid { color: #16835f; background: #e8f7f0; }
 .payment-partial { color: #b48132; background: #fff5e2; }
 .payment-unpaid { color: #c16f50; background: #fff0e8; }
+.payment-trial { color: #31715a; background: #e8f7f0; }
 .payment-expired { color: #c66770; background: #fff0f1; }
 .pagination { display: flex; height: 47px; align-items: center; justify-content: space-between; padding: 0 16px; color: #9aa2b1; border-top: 1px solid #f0f2f6; font-size: 9px; }
 .pagination strong { color: #647088; font-weight: 600; }

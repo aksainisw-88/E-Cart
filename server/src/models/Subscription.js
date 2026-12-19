@@ -5,7 +5,7 @@ const historySchema = new mongoose.Schema({
   date: { type: String, required: true },
   amount: { type: Number, min: 0, required: true },
   type: { type: String, required: true },
-  status: { type: String, enum: ["Paid", "Partial", "Unpaid"], required: true },
+  status: { type: String, enum: ["Paid", "Partial", "Unpaid", "Trial"], required: true },
 }, { _id: false });
 
 const subscriptionSchema = new mongoose.Schema({
@@ -23,9 +23,10 @@ const subscriptionSchema = new mongoose.Schema({
   validTill: { type: String, required: true },
   amount: { type: Number, min: 0, default: 0 },
   paid: { type: Number, min: 0, default: 0 },
-  paymentStatus: { type: String, enum: ["Paid", "Partial", "Unpaid"], default: "Unpaid" },
+  paymentStatus: { type: String, enum: ["Paid", "Partial", "Unpaid", "Trial"], default: "Unpaid" },
   status: { type: String, enum: ["Active", "Suspended"], default: "Active" },
   plan: { type: String, trim: true, default: "Annual" },
+  isTrial: { type: Boolean, default: false },
   billingDays: { type: Number, min: 1, max: 36500 },
   billingInterval: { type: String, enum: ["monthly", "yearly"], default: "yearly" },
   history: { type: [historySchema], default: [] },

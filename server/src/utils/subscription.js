@@ -60,6 +60,7 @@ const getSubscriptionForUser = async (user) => {
         : subscription.status,
     validFrom: subscription.validFrom,
     validTill: subscription.validTill,
+    isTrial: Boolean(subscription.isTrial),
     active,
   };
 };

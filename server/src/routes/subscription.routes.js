@@ -17,6 +17,17 @@ const { getCurrentTenantId } = require("../utils/tenantDatabase");
 
 const router = express.Router();
 router.use(requireSuperAdminDatabase);
+const freeTrialPlanId = "free-trial";
+const freeTrialPlan = {
+  id: freeTrialPlanId,
+  name: "15-Day Free Trial",
+  description: "Try E-Cart free for 15 days. Super Admin approval is required.",
+  billingDays: 15,
+  billingInterval: "yearly",
+  price: 0,
+  featured: false,
+  isTrial: true,
+};
 const activationSchema = z.object({
   registrationNumber: z.string().trim().min(5).max(40),
   licenseKey: z.string().trim().min(8).max(80),
@@ -25,7 +36,7 @@ const purchaseRequestSchema = z.object({
   name: z.string().trim().min(2).max(80),
   business: z.string().trim().min(2).max(120),
   phone: z.string().trim().max(30).default(""),
-  planId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
+  planId: z.union([z.literal(freeTrialPlanId), z.string().regex(/^[a-f\d]{24}$/i)]).optional(),
   plan: z.string().trim().min(1).max(80).default("Annual"),
   notes: z.string().trim().max(500).default(""),
 });
@@ -37,6 +48,7 @@ const publicPlan = (plan) => ({
   billingInterval: plan.billingInterval,
   price: plan.price,
   featured: plan.featured,
+  isTrial: Boolean(plan.isTrial),
 });
 const publicPurchaseRequest = (purchaseRequest) => ({
   id: purchaseRequest._id.toString(),
@@ -52,6 +64,7 @@ const publicPurchaseRequest = (purchaseRequest) => ({
   storeLogo: purchaseRequest.storeLogo,
   theme: purchaseRequest.theme,
   plan: purchaseRequest.plan,
+  isTrial: Boolean(purchaseRequest.isTrial),
   planId: purchaseRequest.planId?.toString() || "",
   billingDays: getBillingDays(purchaseRequest.billingDays, purchaseRequest.billingInterval),
   billingInterval: purchaseRequest.billingInterval,
@@ -76,10 +89,17 @@ router.get("/status", requireAuth, async (request, response, next) => {
 
 router.get("/plans", requireAuth, requireRole("admin"), async (request, response, next) => {
   try {
-    const plans = await SubscriptionPlan.find({ active: true })
+    const user = await User.findById(request.user.id).select("email").lean();
+    if (!user) return response.status(403).json({ success: false, message: "An active customer admin account is required." });
+    const [plans, existingSubscription] = await Promise.all([
+      SubscriptionPlan.find({ active: true })
       .sort({ featured: -1, price: 1, name: 1 })
-      .lean();
-    return response.json({ success: true, data: plans.map(publicPlan) });
+        .lean(),
+      Subscription.exists({ email: user.email }),
+    ]);
+    const data = plans.map(publicPlan);
+    if (!existingSubscription) data.push(freeTrialPlan);
+    return response.json({ success: true, data });
   } catch (error) {
     return next(error);
   }
@@ -132,8 +152,21 @@ router.post("/request", requireAuth, requireRole("admin"), async (request, respo
       billingDays: 365,
       billingInterval: "yearly",
       planPrice: null,
+      isTrial: false,
     };
-    if (parsed.data.planId) {
+    if (parsed.data.planId === freeTrialPlanId) {
+      if (parsed.data.plan !== freeTrialPlan.name) {
+        return response.status(400).json({ success: false, message: "Refresh the available plans and select the free trial option." });
+      }
+      planDetails = {
+        plan: freeTrialPlan.name,
+        planId: null,
+        billingDays: freeTrialPlan.billingDays,
+        billingInterval: freeTrialPlan.billingInterval,
+        planPrice: 0,
+        isTrial: true,
+      };
+    } else if (parsed.data.planId) {
       const plan = await SubscriptionPlan.findOne({ _id: parsed.data.planId, active: true }).lean();
       if (!plan) {
         return response.status(400).json({ success: false, message: "That subscription plan is no longer available. Refresh the plans and choose an active plan." });
@@ -144,7 +177,10 @@ router.post("/request", requireAuth, requireRole("admin"), async (request, respo
         billingDays: getBillingDays(plan.billingDays, plan.billingInterval),
         billingInterval: plan.billingInterval,
         planPrice: plan.price,
+        isTrial: false,
       };
+    } else if (parsed.data.plan === freeTrialPlan.name) {
+      return response.status(400).json({ success: false, message: "Refresh the available plans and select the free trial option." });
     }
     const pending = await SubscriptionRequest.findOne({ email: user.email, status: { $in: ["Pending", "Processing"] } });
     if (pending) {

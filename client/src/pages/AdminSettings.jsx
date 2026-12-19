@@ -222,7 +222,12 @@ const AdminSettings = () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ ...purchaseForm, name: profile.name, planId: selectedPlanId }),
+        body: JSON.stringify({
+          ...purchaseForm,
+          name: profile.name,
+          plan: plans.find((plan) => plan.id === selectedPlanId)?.name || "Annual",
+          planId: selectedPlanId,
+        }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Unable to submit your subscription request.");
@@ -380,11 +385,11 @@ const AdminSettings = () => {
       <section className="mt-6 rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
         <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div className="flex items-center gap-3"><span className={`flex h-10 w-10 items-center justify-center rounded-lg ${subscription?.active ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}><LockKeyhole className="h-5 w-5" /></span><div><h2 className="font-semibold text-slate-900">Subscription license</h2><p className="mt-1 text-xs text-slate-500">Admin operations require a matching registration number, license key, and valid subscription date.</p></div></div>
-          {subscription?.active && <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">Active</span>}
+          {subscription?.active && <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{subscription.isTrial ? "Trial active" : "Active"}</span>}
         </div>
         {subscription?.active && !licenseFormOpen ? (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-slate-700">Registration no. <strong className="ml-1 font-mono">{subscription.registrationNumber}</strong><span className="mx-3 text-slate-300">|</span>Valid until <strong>{subscription.validTill}</strong></p>
+            <p className="text-sm text-slate-700">{subscription.isTrial && <><strong>15-day free trial</strong><span className="mx-3 text-slate-300">|</span></>}Registration no. <strong className="ml-1 font-mono">{subscription.registrationNumber}</strong><span className="mx-3 text-slate-300">|</span>Valid until <strong>{subscription.validTill}</strong></p>
             <button type="button" onClick={() => setLicenseFormOpen(true)} className="text-sm font-semibold text-primary">Change license</button>
           </div>
         ) : (
@@ -411,8 +416,10 @@ const AdminSettings = () => {
           </div>
         ) : purchaseRequest?.status === "Approved" ? (
           <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-            <p className="font-semibold">Subscription approved</p>
-            <p className="mt-1">Your request was approved. Enter the registration number and license key above to activate your subscription and unlock admin operations.</p>
+            <p className="font-semibold">{subscription?.status === "Expired" ? (subscription.isTrial ? "Free trial ended" : "Subscription expired") : "Subscription approved"}</p>
+            <p className="mt-1">{subscription?.status === "Expired"
+              ? "Contact the platform administrator to renew or upgrade your subscription."
+              : "Your request was approved. Enter the registration number and license key above to activate your subscription and unlock admin operations."}</p>
           </div>
         ) : (
           <form onSubmit={submitPurchaseRequest} className="mt-5 space-y-4">
@@ -430,7 +437,7 @@ const AdminSettings = () => {
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
                   {plans.map((plan) => (
                     <button key={plan.id} type="button" aria-pressed={selectedPlanId === plan.id} onClick={() => setSelectedPlanId(plan.id)} className={`rounded-xl border p-4 text-left transition ${selectedPlanId === plan.id ? "border-primary bg-indigo-50/50 ring-1 ring-primary" : "border-slate-200 bg-white hover:border-slate-300"}`}>
-                      <span className="flex items-start justify-between gap-3"><span><strong className="text-slate-900">{plan.name}</strong>{plan.featured && <span className="ml-2 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-semibold text-indigo-700">Featured</span>}</span><span className="text-right font-semibold text-slate-900">{subscriptionPrice(plan.price)}<small className="block font-normal text-slate-500">per {billingDuration(plan.billingDays, plan.billingInterval)}</small></span></span>
+                      <span className="flex items-start justify-between gap-3"><span><strong className="text-slate-900">{plan.name}</strong>{plan.isTrial && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-semibold text-emerald-700">Free trial</span>}{plan.featured && <span className="ml-2 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-semibold text-indigo-700">Featured</span>}</span><span className="text-right font-semibold text-slate-900">{plan.isTrial ? "Free" : subscriptionPrice(plan.price)}<small className="block font-normal text-slate-500">{plan.isTrial ? "15 days · approval required" : `per ${billingDuration(plan.billingDays, plan.billingInterval)}`}</small></span></span>
                       {plan.description && <span className="mt-2 block text-sm leading-5 text-slate-600">{plan.description}</span>}
                     </button>
                   ))}
@@ -438,8 +445,10 @@ const AdminSettings = () => {
               )}
             </fieldset>
             <label className="block text-sm font-medium text-slate-700">Message (optional)<textarea maxLength="500" rows="3" value={purchaseForm.notes} onChange={(event) => setPurchaseForm((current) => ({ ...current, notes: event.target.value }))} className="mt-2 w-full rounded-lg border border-slate-200 p-3 outline-none focus:border-primary" placeholder="Add any details for the platform administrator." /></label>
-            <p className="text-xs text-slate-500">This submits a purchase request only. No payment is charged here. The platform administrator will confirm the listed price and approve your license.</p>
-            <button type="submit" disabled={purchaseBusy || plansLoading || !plans.length || !selectedPlanId || !profile.name || !profile.email} className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60"><ShoppingCart className="h-4 w-4" />{purchaseBusy ? "Submitting..." : "Request subscription"}</button>
+            <p className="text-xs text-slate-500">{plans.find((plan) => plan.id === selectedPlanId)?.isTrial
+              ? "The 15-day free trial requires platform administrator approval. No payment is charged."
+              : "This submits a purchase request only. No payment is charged here. The platform administrator will confirm the listed price and approve your license."}</p>
+            <button type="submit" disabled={purchaseBusy || plansLoading || !plans.length || !selectedPlanId || !profile.name || !profile.email} className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60"><ShoppingCart className="h-4 w-4" />{purchaseBusy ? "Submitting..." : plans.find((plan) => plan.id === selectedPlanId)?.isTrial ? "Request free trial" : "Request subscription"}</button>
           </form>
         )}
         {(purchaseMessage || purchaseError) && <p role={purchaseError ? "alert" : "status"} className={`mt-4 rounded-lg p-3 text-sm ${purchaseError ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>{purchaseError || purchaseMessage}</p>}
