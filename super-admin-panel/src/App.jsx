@@ -97,6 +97,8 @@ const getBillingDays = (billingDays, billingInterval = "yearly") => (
 );
 const billingDaysText = (billingDays, billingInterval) => {
   const days = getBillingDays(billingDays, billingInterval);
+  if (billingInterval === "monthly" && days === 30) return "30 days (monthly)";
+  if (billingInterval === "yearly" && days === 365) return "365 days (yearly)";
   return `${days} day${days === 1 ? "" : "s"}`;
 };
 
@@ -903,7 +905,7 @@ function PlansPage({ plans, savePlan, togglePlan }) {
 
   return (
     <>
-      <PageHeading eyebrow="SUBSCRIPTION CATALOG" title="Plans" description="Create and manage the plans customer admins can request." actions={<span className="heading-note"><CreditCard size={15} /> {plans.length} plans</span>} />
+      <PageHeading eyebrow="SUBSCRIPTION CATALOG" title="Plans" description="Create monthly and yearly plans for customers. Use 30 days for monthly and 365 days for yearly; the 15-day free trial is managed separately." actions={<span className="heading-note"><CreditCard size={15} /> {plans.length} plans</span>} />
       <section className="panel plan-editor">
         <div className="panel-header"><div><h2>{editingPlanId ? "Edit plan" : "Create a plan"}</h2><p>Prices are shown to customers and can be confirmed or edited when approving a request.</p></div></div>
         <form className="form-grid plan-form" onSubmit={submit}>

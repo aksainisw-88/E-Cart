@@ -27,6 +27,8 @@ const API_URL = import.meta.env.VITE_API_URL || "";
 const CLIENT_URL = (import.meta.env.VITE_CLIENT_URL || "https://e-cart-client-gamma.vercel.app").replace(/\/+$/, "");
 const billingDuration = (days, interval) => {
   const duration = days || (interval === "monthly" ? 30 : 365);
+  if (interval === "monthly" && duration === 30) return "month";
+  if (interval === "yearly" && duration === 365) return "year";
   return `${duration} day${duration === 1 ? "" : "s"}`;
 };
 const businessTypes = ["E-Commerce", "Pharmacy", "Supermart / Grocery", "Garments", "Other"];

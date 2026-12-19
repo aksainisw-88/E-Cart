@@ -13,7 +13,13 @@ const SuperAdminPasswordReset = require("../models/SuperAdminPasswordReset");
 const { createTenantForSubscription } = require("../utils/tenantProvisioning");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { requireSuperAdminDatabase } = require("../config/superAdminDatabase");
-const { addBillingPeriod, getBillingDays, today } = require("../utils/subscription");
+const {
+  addBillingPeriod,
+  getBillingDays,
+  getSubscriptionValidTill,
+  isExpiredTrialSubscription,
+  today,
+} = require("../utils/subscription");
 const { isEmailConfigured, sendPasswordResetLink } = require("../utils/email");
 const Tenant = require("../models/Tenant");
 const PendingTenantRegistration = require("../models/PendingTenantRegistration");
@@ -447,7 +453,10 @@ router.post("/requests/:id/approve", async (request, response, next) => {
 
   let purchaseRequest;
   let subscriptionCreated = false;
+  let subscriptionUpdated = false;
+  let previousSubscription;
   let subscription;
+  let tenant;
   try {
     purchaseRequest = await SubscriptionRequest.findOneAndUpdate(
       { _id: request.params.id, status: "Pending" },
@@ -466,24 +475,40 @@ router.post("/requests/:id/approve", async (request, response, next) => {
       return response.status(400).json({ success: false, message: "A free-trial request must be approved with a zero amount and zero payment." });
     }
 
-    if (await Subscription.exists({ email: purchaseRequest.email })) {
+    const currentDate = today();
+    const existingSubscription = await Subscription.findOne({ email: purchaseRequest.email }).select("+licenseKeyHash");
+    const expiredTrial = isExpiredTrialSubscription(existingSubscription, currentDate);
+    if (existingSubscription && (!expiredTrial || purchaseRequest.isTrial)) {
       await SubscriptionRequest.updateOne(
         { _id: purchaseRequest._id, status: "Processing" },
         { $set: { status: "Pending" } },
       );
-      return response.status(409).json({ success: false, message: "A subscription already exists for this admin email. Renew or manage the existing license instead." });
+      return response.status(409).json({
+        success: false,
+        message: expiredTrial
+          ? "A free trial can only be issued once per admin email. Approve a monthly or yearly plan instead."
+          : "A subscription already exists for this admin email. Renew or manage the existing license instead.",
+      });
+    }
+    if (existingSubscription
+      && (existingSubscription.tenantId || purchaseRequest.tenantId)
+      && existingSubscription.tenantId !== purchaseRequest.tenantId) {
+      await SubscriptionRequest.updateOne(
+        { _id: purchaseRequest._id, status: "Processing" },
+        { $set: { status: "Pending" } },
+      );
+      return response.status(409).json({ success: false, message: "This paid-plan request does not match the tenant assigned to the expired trial." });
     }
 
-    const currentDate = today();
     const billingDays = getBillingDays(purchaseRequest.billingDays, purchaseRequest.billingInterval);
     const billingInterval = purchaseRequest.billingInterval || (billingDays === 30 ? "monthly" : "yearly");
-    const validTillDate = addBillingPeriod(currentDate, billingDays);
+    const validTillDate = getSubscriptionValidTill(currentDate, billingDays, purchaseRequest.isTrial);
     const credentials = makeCredentials();
     const { amount, paidNow } = parsed.data;
     const paymentStatus = purchaseRequest.isTrial
       ? "Trial"
       : paidNow >= amount ? "Paid" : paidNow > 0 ? "Partial" : "Unpaid";
-    subscription = await Subscription.create({
+    const subscriptionDetails = {
       name: purchaseRequest.name,
       business: purchaseRequest.business,
       email: purchaseRequest.email,
@@ -501,29 +526,61 @@ router.post("/requests/:id/approve", async (request, response, next) => {
       validFrom: currentDate,
       validTill: validTillDate,
       paymentStatus,
-      history: [{ date: currentDate, amount: paidNow, type: "Initial license", status: paymentStatus }],
-    });
-    subscriptionCreated = true;
-    const tenant = await createTenantForSubscription(
-      subscription,
-      Boolean(request.app.locals.env.TENANT_MONGO_URI || request.app.locals.env.DIRECT_TENANT_DATABASES),
-      purchaseRequest.tenantId,
-      request.app.locals.env.DIRECT_TENANT_DATABASES,
-    );
+    };
+    if (existingSubscription) {
+      previousSubscription = existingSubscription.toObject();
+      Object.assign(existingSubscription, subscriptionDetails, {
+        registeredAt: existingSubscription.registeredAt || currentDate,
+        status: "Active",
+      });
+      existingSubscription.history.push({
+        date: currentDate,
+        amount: paidNow,
+        type: "Trial upgrade",
+        status: paymentStatus,
+      });
+      subscription = await existingSubscription.save();
+      subscriptionUpdated = true;
+      tenant = existingSubscription.tenantId
+        ? await Tenant.findOne({ tenantId: existingSubscription.tenantId })
+        : null;
+      if (existingSubscription.tenantId && !tenant) {
+        const error = new Error("The tenant linked to this expired trial could not be found.");
+        error.statusCode = 409;
+        throw error;
+      }
+    } else {
+      subscription = await Subscription.create({
+        ...subscriptionDetails,
+        history: [{ date: currentDate, amount: paidNow, type: "Initial license", status: paymentStatus }],
+      });
+      subscriptionCreated = true;
+      tenant = await createTenantForSubscription(
+        subscription,
+        Boolean(request.app.locals.env.TENANT_MONGO_URI || request.app.locals.env.DIRECT_TENANT_DATABASES),
+        purchaseRequest.tenantId,
+        request.app.locals.env.DIRECT_TENANT_DATABASES,
+      );
+    }
 
-    await SubscriptionRequest.updateOne(
+    const approvalUpdate = await SubscriptionRequest.updateOne(
       { _id: purchaseRequest._id, status: "Processing" },
       {
         $set: { status: "Approved", reviewedAt: currentDate, reviewedBy: request.user.id, subscription: subscription._id },
         $unset: { activeRequestEmail: "" },
       },
     );
+    if (!approvalUpdate.matchedCount) {
+      const error = new Error("This subscription request could not be marked approved. Refresh the requests list.");
+      error.statusCode = 409;
+      throw error;
+    }
     if (tenant && purchaseRequest.tenantId) {
       await PendingTenantRegistration.deleteOne({ tenantId: purchaseRequest.tenantId });
     }
     return response.status(201).json({
       success: true,
-      data: { ...publicSubscription(subscription), tenantId: tenant?.tenantId || "", licenseKey: credentials.licenseKey },
+      data: { ...publicSubscription(subscription), tenantId: tenant?.tenantId || subscription.tenantId || "", licenseKey: credentials.licenseKey },
       message: purchaseRequest.isTrial
         ? tenant && purchaseRequest.tenantId
           ? "Free trial approved for 15 days. Save the tenant ID and license key; the license key will not be shown again."
@@ -538,6 +595,9 @@ router.post("/requests/:id/approve", async (request, response, next) => {
         Tenant.deleteOne({ subscription: subscription._id }),
         Subscription.deleteOne({ _id: subscription._id }),
       ]);
+    }
+    if (subscriptionUpdated && previousSubscription) {
+      await Subscription.replaceOne({ _id: previousSubscription._id }, previousSubscription, { runValidators: true });
     }
     if (purchaseRequest) {
       await SubscriptionRequest.updateOne(

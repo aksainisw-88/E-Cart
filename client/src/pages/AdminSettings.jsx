@@ -10,6 +10,8 @@ const subscriptionPrice = (amount) => new Intl.NumberFormat("en-IN", {
 }).format(Number(amount) || 0);
 const billingDuration = (days, interval) => {
   const duration = days || (interval === "monthly" ? 30 : 365);
+  if (interval === "monthly" && duration === 30) return "month";
+  if (interval === "yearly" && duration === 365) return "year";
   return `${duration} day${duration === 1 ? "" : "s"}`;
 };
 const preferenceKey = "e-mart-admin-preferences";
@@ -403,18 +405,20 @@ const AdminSettings = () => {
             </div>
           </form>
         )}
+        {subscription?.active && subscription.isTrial && <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Your free subscription is valid for 15 days. After it ends, choose a monthly or yearly plan to continue using admin operations.</p>}
         {subscription !== undefined && !subscription?.active && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">License status: {subscription?.status || "Not activated"}. Admin operations stay locked until an active license with valid dates is entered.</p>}
         {(licenseMessage || licenseError) && <p role={licenseError ? "alert" : "status"} className={`mt-4 rounded-lg p-3 text-sm ${licenseError ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>{licenseError || licenseMessage}</p>}
       </section>
 
       {subscription !== undefined && !subscription?.active && <section className="mt-6 rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
         <div className="flex items-center gap-3 border-b border-slate-100 pb-5"><span className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700"><ShoppingCart className="h-5 w-5" /></span><div><h2 className="font-semibold text-slate-900">Buy a subscription</h2><p className="mt-1 text-xs text-slate-500">Request a subscription and license from the E-Cart platform administrator.</p></div></div>
+        {subscription?.status === "Expired" && subscription?.isTrial && <p className="mt-5 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Your 15-day free subscription has ended. Choose a monthly or yearly plan below to continue.</p>}
         {purchaseRequest?.status === "Pending" || purchaseRequest?.status === "Processing" ? (
           <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-semibold">Request {purchaseRequest.status === "Pending" ? "submitted" : "being processed"}</p>
             <p className="mt-1">Your {purchaseRequest.plan} ({billingDuration(purchaseRequest.billingDays, purchaseRequest.billingInterval)}) subscription request was received on {purchaseRequest.requestedAt}. The platform administrator will review it and issue your registration number and license key.</p>
           </div>
-        ) : purchaseRequest?.status === "Approved" ? (
+        ) : purchaseRequest?.status === "Approved" && !(subscription?.status === "Expired" && subscription?.isTrial) ? (
           <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
             <p className="font-semibold">{subscription?.status === "Expired" ? (subscription.isTrial ? "Free trial ended" : "Subscription expired") : "Subscription approved"}</p>
             <p className="mt-1">{subscription?.status === "Expired"

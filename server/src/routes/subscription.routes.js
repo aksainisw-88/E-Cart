@@ -11,7 +11,12 @@ const PendingTenantRegistration = require("../models/PendingTenantRegistration")
 const Tenant = require("../models/Tenant");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { requireSuperAdminDatabase } = require("../config/superAdminDatabase");
-const { getBillingDays, getSubscriptionForUser, today } = require("../utils/subscription");
+const {
+  getBillingDays,
+  getSubscriptionForUser,
+  isExpiredTrialSubscription,
+  today,
+} = require("../utils/subscription");
 const { getClientDeploymentId } = require("../utils/clientCredentials");
 const { getCurrentTenantId } = require("../utils/tenantDatabase");
 
@@ -135,15 +140,31 @@ router.post("/request", requireAuth, requireRole("admin"), async (request, respo
       return response.status(403).json({ success: false, message: "An active customer admin account is required." });
     }
     adminEmail = user.email;
-    if (await Subscription.exists({ email: user.email })) {
+    const existingSubscription = await Subscription.findOne({ email: user.email }).lean();
+    const expiredTrial = isExpiredTrialSubscription(existingSubscription);
+    if (existingSubscription && !expiredTrial) {
       return response.status(409).json({ success: false, message: "A subscription already exists for this admin email. Contact the platform administrator for renewal or license support." });
+    }
+    if (expiredTrial && !parsed.data.planId) {
+      return response.status(400).json({ success: false, message: "Select an active monthly or yearly plan to continue after your free trial." });
+    }
+    if (expiredTrial && (parsed.data.planId === freeTrialPlanId || parsed.data.plan === freeTrialPlan.name)) {
+      return response.status(409).json({ success: false, message: "Your free trial has ended. Select a monthly or yearly plan to continue." });
     }
     const tenantId = getCurrentTenantId();
     const pendingTenant = tenantId
       ? await PendingTenantRegistration.findOne({ tenantId, adminEmail: user.email, status: "Pending" })
       : null;
+    const existingTenant = tenantId
+      ? await Tenant.findOne({ tenantId, adminEmail: user.email })
+      : null;
     const store = tenantId ? await StoreSettings.findOne({ key: "default" }).lean() : null;
-    if (tenantId && (!pendingTenant || !store || !pendingTenant.databaseConfig?.encryptedUri)) {
+    if (existingSubscription
+      && (existingSubscription.tenantId || tenantId)
+      && existingSubscription.tenantId !== tenantId) {
+      return response.status(409).json({ success: false, message: "This account does not match the tenant assigned to its expired trial." });
+    }
+    if (tenantId && (!store || !(existingTenant || pendingTenant?.databaseConfig?.encryptedUri))) {
       return response.status(400).json({ success: false, message: "Complete store and database setup before requesting subscription approval." });
     }
     let planDetails = {
@@ -195,7 +216,7 @@ router.post("/request", requireAuth, requireRole("admin"), async (request, respo
         tenantId,
         ownerPhone: user.phone,
         storeEmail: store.email,
-        businessType: pendingTenant.businessType,
+        businessType: pendingTenant?.businessType || existingTenant?.businessType || "",
         address: store.address,
         city: store.city,
         storeLogo: store.logo,

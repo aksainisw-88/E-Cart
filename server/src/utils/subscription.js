@@ -12,6 +12,12 @@ const getBillingDays = (billingDays, billingInterval = "yearly") => (
     : legacyBillingDays(billingInterval)
 );
 
+const isExpiredTrialSubscription = (subscription, currentDate = today()) => Boolean(
+  subscription?.isTrial
+    && subscription.status === "Active"
+    && subscription.validTill < currentDate
+);
+
 const addBillingPeriod = (dateString, billingPeriod = 365) => {
   const date = new Date(`${dateString}T00:00:00.000Z`);
   const days = typeof billingPeriod === "number"
@@ -20,6 +26,10 @@ const addBillingPeriod = (dateString, billingPeriod = 365) => {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 };
+
+const getSubscriptionValidTill = (startDate, billingDays, isTrial = false) => (
+  addBillingPeriod(startDate, isTrial ? billingDays - 1 : billingDays)
+);
 
 const getSubscriptionForUser = async (user) => {
   let ownerId = user.role === "admin" ? user._id || user.id : user.subscriptionOwner;
@@ -65,4 +75,11 @@ const getSubscriptionForUser = async (user) => {
   };
 };
 
-module.exports = { addBillingPeriod, getBillingDays, getSubscriptionForUser, today };
+module.exports = {
+  addBillingPeriod,
+  getBillingDays,
+  getSubscriptionForUser,
+  getSubscriptionValidTill,
+  isExpiredTrialSubscription,
+  today,
+};
