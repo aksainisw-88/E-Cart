@@ -2,8 +2,10 @@ const adminRouteNames = new Set([
   "login", "register", "reset-password", "store-setup", "database-setup", "subscription-registration",
   "reports", "sales-transactions", "products", "inventory", "categories", "tax-categories",
   "users", "customers", "orders", "returns", "transaction-returns", "sales-return",
-  "replacements", "purchase-return", "pos", "purchase-entry", "vendors", "payments",
-  "store", "stores", "testimonials", "hero-slider", "support", "offers", "settings",
+  "replacements", "purchase-return", "pos", "purchase-entry", "purchase-order",
+  "purchase-challan", "sales-order", "sales-challan", "payment-entry", "receipt-entry",
+  "transaction-series", "vendors", "payments", "store", "stores", "testimonials",
+  "hero-slider", "support", "offers", "settings",
 ]);
 
 const routeTenantSlug = () => {
