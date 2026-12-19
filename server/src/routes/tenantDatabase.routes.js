@@ -17,6 +17,9 @@ const { buildTenantAtlasUri, encryptTenantUri } = require("../utils/tenantDataba
 const { getClientCredential } = require("../utils/clientCredentials");
 
 const router = express.Router();
+const isAtlasAuthorizationError = (error) => error.code === 13
+  || error.code === 18
+  || ["Unauthorized", "AuthenticationFailed"].includes(error.codeName);
 const databaseSetupSchema = z.object({
   server: z.string("Enter the MongoDB Atlas server host.")
     .trim()
@@ -195,6 +198,12 @@ router.post("/", async (request, response, next) => {
     }
     if (lockAcquired) {
       try { await closeTenantDatabaseConnection(tenantId); } catch { /* Best-effort cleanup after a failed setup. */ }
+    }
+    if (isAtlasAuthorizationError(error)) {
+      return response.status(400).json({
+        success: false,
+        message: "Atlas rejected these credentials or permissions. Verify the database username and password, and grant read/write access to the selected database.",
+      });
     }
     return next(error);
   } finally {

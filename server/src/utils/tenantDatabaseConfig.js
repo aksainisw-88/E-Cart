@@ -14,7 +14,7 @@ const buildTenantAtlasUri = ({ server, username, password, databaseName }) => {
   if (!/^[a-z0-9.-]+$/.test(host)) {
     throw new Error("Enter the MongoDB Atlas server host, such as cluster0.example.mongodb.net.");
   }
-  const uri = `mongodb+srv://${encodeCredential(username)}:${encodeCredential(password)}@${host}/${encodeURIComponent(databaseName)}?retryWrites=true&w=majority`;
+  const uri = `mongodb+srv://${encodeCredential(username)}:${encodeCredential(password)}@${host}/${encodeURIComponent(databaseName)}?retryWrites=true&w=majority&authSource=admin`;
   parseAtlasUri(uri);
   return uri;
 };
