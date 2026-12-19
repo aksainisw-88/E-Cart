@@ -1,7 +1,9 @@
-const { createHash, randomUUID } = require("crypto");
+const { createHash } = require("crypto");
 const Purchase = require("../models/Purchase");
 const PurchaseTrn = require("../models/PurchaseTrn");
 const PurchaseDtl = require("../models/PurchaseDtl");
+const StoreLocation = require("../models/StoreLocation");
+const { getNextTransactionNumber } = require("./transactionSeries");
 
 const valueId = (value) => value?._id || value;
 const roundMoney = (value) => Number((Number(value) || 0).toFixed(2));
@@ -78,13 +80,16 @@ const recalculatePurchaseTransaction = async (purchaseTrnId) => {
 };
 
 const createPurchaseTransaction = async (data, invoiceGroupId) => {
+  const locationId = valueId(data.location)
+    || (await StoreLocation.findOne({ isDefault: true, active: true }).select("_id").lean())?._id;
+  if (!locationId) throw Object.assign(new Error("An active store location is required to create a purchase invoice."), { statusCode: 400 });
   const purchaseTrn = await PurchaseTrn.create({
-    invoiceNumber: `TRN-${randomUUID()}`,
+    invoiceNumber: await getNextTransactionNumber("Purchase Invoice", locationId, data.purchaseDate),
     invoiceGroupId,
     vendor: valueId(data.vendor),
     vendorInvoiceNumber: data.vendorInvoiceNumber || "",
     referenceNumber: data.referenceNumber || "",
-    location: valueId(data.location),
+    location: locationId,
     purchaseDate: data.purchaseDate,
   });
   return purchaseTrn;

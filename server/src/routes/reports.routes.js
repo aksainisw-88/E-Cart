@@ -5,6 +5,7 @@ const User = require("../models/User");
 const Purchase = require("../models/Purchase");
 const Vendor = require("../models/Vendor");
 const VendorPayment = require("../models/VendorPayment");
+const SettlementEntry = require("../models/SettlementEntry");
 const PurchaseAdjustment = require("../models/PurchaseAdjustment");
 const StoreLocation = require("../models/StoreLocation");
 
@@ -129,11 +130,11 @@ router.get("/:reportType", async (request, response, next) => {
 
     if (reportType === "purchase-transactions") {
       const [entries, total] = await Promise.all([
-        Purchase.find(scopedFilter({ purchaseDate: dateFilter }, purchaseScope)).populate("vendor", "name email phone").populate("product", "name").populate("location", "name").sort({ purchaseDate: -1, createdAt: -1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
-        Purchase.countDocuments(scopedFilter({ purchaseDate: dateFilter }, purchaseScope)),
+        Purchase.find(scopedFilter({ purchaseDate: dateFilter, financiallyPosted: { $ne: false } }, purchaseScope)).populate("purchaseTrn", "invoiceNumber").populate("vendor", "name email phone").populate("product", "name").populate("location", "name").sort({ purchaseDate: -1, createdAt: -1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
+        Purchase.countDocuments(scopedFilter({ purchaseDate: dateFilter, financiallyPosted: { $ne: false } }, purchaseScope)),
       ]);
       const rows = entries.map((entry) => ({
-        key: String(entry._id), date: entry.purchaseDate, invoice: entry.invoiceNumber,
+        key: String(entry._id), date: entry.purchaseDate, invoice: entry.purchaseTrn?.invoiceNumber || entry.invoiceNumber,
         vendorInvoice: entry.vendorInvoiceNumber || "-", vendor: entityName(entry.vendor),
         product: entry.product?.name || entry.productName || "Product", variant: entry.variant || "-",
         batch: entry.batchNumber || "-", quantity: Number(entry.quantity) || 0, freeQuantity: Number(entry.freeQuantity) || 0,
@@ -235,7 +236,7 @@ router.get("/:reportType", async (request, response, next) => {
 
     if (reportType === "vendor-ledger") {
       const [purchases, adjustments] = await Promise.all([
-        Purchase.find(scopedFilter({ purchaseDate: dateFilter }, purchaseScope)).populate("vendor", "name").sort({ purchaseDate: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
+        Purchase.find(scopedFilter({ purchaseDate: dateFilter, financiallyPosted: { $ne: false } }, purchaseScope)).populate("purchaseTrn", "invoiceNumber").populate("vendor", "name").sort({ purchaseDate: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
         PurchaseAdjustment.find(scopedFilter({ adjustmentDate: dateFilter, vendor: { $ne: null } }, location ? { location: location._id } : null)).populate("vendor", "name").sort({ adjustmentDate: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
       ]);
       const paymentFilter = { paymentDate: dateFilter };
@@ -245,7 +246,7 @@ router.get("/:reportType", async (request, response, next) => {
       }
       const payments = await VendorPayment.find(paymentFilter).populate("vendor", "name").sort({ paymentDate: 1 }).limit(REPORT_ROW_LIMIT + 1).lean();
       const events = [
-        ...purchases.map((entry) => ({ date: entry.purchaseDate, accountId: entityId(entry.vendor), account: entityName(entry.vendor), invoice: entry.invoiceNumber, description: `Purchase · ${entry.productName}`, debit: Number(entry.total) || 0, credit: 0 })),
+        ...purchases.map((entry) => ({ date: entry.purchaseDate, accountId: entityId(entry.vendor), account: entityName(entry.vendor), invoice: entry.purchaseTrn?.invoiceNumber || entry.invoiceNumber, description: `Purchase · ${entry.productName}`, debit: Number(entry.total) || 0, credit: 0 })),
         ...payments.map((entry) => ({ date: entry.paymentDate, accountId: entityId(entry.vendor), account: entityName(entry.vendor), invoice: entry.purchase ? "Payment" : "Advance payment", description: entry.notes || entry.paymentMode || "Vendor payment", debit: 0, credit: Number(entry.amount) || 0 })),
         ...adjustments.map((entry) => ({ date: entry.adjustmentDate, accountId: entityId(entry.vendor), account: entityName(entry.vendor), invoice: "Adjustment", description: entry.reason || "Balance adjustment", debit: Math.max(0, Number(entry.balanceAdjustment) || 0), credit: Math.max(0, -(Number(entry.balanceAdjustment) || 0)) })),
       ].filter((event) => event.accountId).sort((first, second) => String(first.account).localeCompare(String(second.account)) || new Date(first.date) - new Date(second.date));
@@ -263,11 +264,13 @@ router.get("/:reportType", async (request, response, next) => {
     }
 
     if (reportType === "customer-ledger") {
-      const [orders, posSales] = await Promise.all([
+      const [orders, posSales, receipts] = await Promise.all([
         Order.find(scopedFilter({ status: { $ne: "Cancelled" }, paymentStatus: { $in: ["Paid", "Pending"] }, $and: [{ $or: [{ createdAt: dateFilter }, { paidAt: dateFilter }] }, { $or: [{ posInvoiceNumber: "" }, { posInvoiceNumber: { $exists: false } }] }] }, location ? { store: location._id } : null)).populate("customer", "name email").sort({ createdAt: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
         PosSale.find(scopedFilter({ createdAt: dateFilter, customer: { $ne: null } }, location ? { location: location._id } : null)).populate("customer", "name email").sort({ createdAt: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
+        SettlementEntry.find(scopedFilter({ documentType: "Receipt Entry", entryDate: dateFilter }, location ? { location: location._id } : null)).populate("customer", "name email").sort({ entryDate: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
       ]);
       const events = [];
+      const settledSales = new Set(receipts.flatMap((receipt) => (receipt.allocations || []).map((allocation) => allocation.posSale?.toString()).filter(Boolean)));
       orders.forEach((order) => {
         const accountId = entityId(order.customer);
         if (!accountId) return;
@@ -282,7 +285,20 @@ router.get("/:reportType", async (request, response, next) => {
         if (!accountId) return;
         const amount = Number(sale.total) || 0;
         events.push({ date: sale.createdAt, accountId, account: entityName(sale.customer, sale.customerName), invoice: sale.invoiceNumber, description: "POS sale", debit: amount, credit: 0 });
-        if (sale.paymentStatus === "Paid") events.push({ date: sale.createdAt, accountId, account: entityName(sale.customer, sale.customerName), invoice: sale.invoiceNumber, description: "Payment received", debit: 0, credit: amount });
+        if (sale.paymentStatus === "Paid" && !settledSales.has(sale._id.toString())) events.push({ date: sale.createdAt, accountId, account: entityName(sale.customer, sale.customerName), invoice: sale.invoiceNumber, description: "Payment received", debit: 0, credit: amount });
+      });
+      receipts.forEach((receipt) => {
+        const accountId = entityId(receipt.customer);
+        if (!accountId) return;
+        (receipt.allocations || []).forEach((allocation) => events.push({
+          date: receipt.entryDate,
+          accountId,
+          account: entityName(receipt.customer),
+          invoice: allocation.invoiceNumber,
+          description: "Receipt entry",
+          debit: 0,
+          credit: Number(allocation.amount) || 0,
+        }));
       });
       events.sort((first, second) => String(first.account).localeCompare(String(second.account)) || new Date(first.date) - new Date(second.date));
       const balances = new Map();
@@ -302,14 +318,14 @@ router.get("/:reportType", async (request, response, next) => {
       const asOf = { $lte: to };
       const [orders, posSales] = await Promise.all([
         Order.find(scopedFilter({ createdAt: asOf, paymentStatus: { $in: ["Pending", "Paid"] }, $or: [{ posInvoiceNumber: "" }, { posInvoiceNumber: { $exists: false } }] }, location ? { store: location._id } : null)).populate("customer", "name email phone").sort({ createdAt: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
-        PosSale.find(scopedFilter({ createdAt: asOf, paymentStatus: "Pending", customer: { $ne: null } }, location ? { location: location._id } : null)).populate("customer", "name email phone").sort({ createdAt: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
+        PosSale.find(scopedFilter({ createdAt: asOf, paymentStatus: { $in: ["Pending", "Partially paid"] }, customer: { $ne: null } }, location ? { location: location._id } : null)).populate("customer", "name email phone").sort({ createdAt: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
       ]);
       const accounts = new Map();
       [...orders.filter((order) => {
         const cancelledByEndDate = order.status === "Cancelled" && (!order.cancelledAt || new Date(order.cancelledAt) <= to);
         const paidByEndDate = order.paymentStatus === "Paid" && (!order.paidAt || new Date(order.paidAt) <= to);
         return !cancelledByEndDate && !paidByEndDate;
-      }).map((order) => ({ customer: order.customer, date: order.createdAt, invoice: order.orderNumber, due: order.total })), ...posSales.map((sale) => ({ customer: sale.customer, date: sale.createdAt, invoice: sale.invoiceNumber, due: sale.total }))].forEach((entry) => {
+      }).map((order) => ({ customer: order.customer, date: order.createdAt, invoice: order.orderNumber, due: order.total })), ...posSales.map((sale) => ({ customer: sale.customer, date: sale.createdAt, invoice: sale.invoiceNumber, due: Math.max(0, Number(sale.total || 0) - Number(sale.paidAmount || 0)) }))].filter((entry) => Number(entry.due) > 0).forEach((entry) => {
         const id = entityId(entry.customer);
         if (!id) return;
         const account = accounts.get(id) || { account: entityName(entry.customer), email: entry.customer.email || "-", phone: entry.customer.phone || "-", invoices: 0, outstanding: 0, oldestDue: entry.date };
@@ -326,7 +342,7 @@ router.get("/:reportType", async (request, response, next) => {
     if (reportType === "outstanding-vendors") {
       if (location) {
         const [purchases, adjustments] = await Promise.all([
-          Purchase.find(scopedFilter({ purchaseDate: { $lte: to } }, purchaseScope)).select("vendor total paidAmount purchaseDate").sort({ purchaseDate: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
+          Purchase.find(scopedFilter({ purchaseDate: { $lte: to }, financiallyPosted: { $ne: false } }, purchaseScope)).select("vendor total paidAmount purchaseDate").sort({ purchaseDate: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
           PurchaseAdjustment.find({ location: location._id, adjustmentDate: { $lte: to }, vendor: { $ne: null } }).select("vendor balanceAdjustment").lean(),
         ]);
         const balances = new Map();
@@ -357,7 +373,7 @@ router.get("/:reportType", async (request, response, next) => {
       }
       const [vendors, purchases] = await Promise.all([
         Vendor.find({ pendingAmount: { $gt: 0 } }).sort({ pendingAmount: -1, name: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
-        Purchase.find({ purchaseDate: { $lte: to }, paymentStatus: { $ne: "Paid" } }).select("vendor total paidAmount purchaseDate").sort({ purchaseDate: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
+        Purchase.find({ purchaseDate: { $lte: to }, financiallyPosted: { $ne: false }, paymentStatus: { $ne: "Paid" } }).select("vendor total paidAmount purchaseDate").sort({ purchaseDate: 1 }).limit(REPORT_ROW_LIMIT + 1).lean(),
       ]);
       const invoices = new Map();
       purchases.forEach((purchase) => {

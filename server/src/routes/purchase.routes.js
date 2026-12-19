@@ -181,17 +181,19 @@ const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") =>
   const dataItems = items.map((item) => purchaseSchema.parse(assignedLocationId ? { ...item, location: assignedLocationId } : item));
   const preparedItems = [];
   for (const data of dataItems) {
-    const [vendor, product, location] = await Promise.all([
+    const [vendor, product, selectedLocation] = await Promise.all([
       resolveVendor(data.vendor),
       resolveProduct(data.product),
       resolveActiveLocation(data.location),
     ]);
     if (!product) throw Object.assign(new Error("Product not found. Use the product ID or exact product name."), { statusCode: 404 });
-    if (data.location && !location) throw Object.assign(new Error("Select an active stock location."), { statusCode: 400 });
+    if (data.location && !selectedLocation) throw Object.assign(new Error("Select an active stock location."), { statusCode: 400 });
+    const location = selectedLocation || await StoreLocation.findOne({ isDefault: true, active: true }).select("_id name").lean();
+    if (!location) throw Object.assign(new Error("Create an active default store location before recording purchases."), { statusCode: 400 });
     const productVariant = data.variant ? findVariant(product, data.variant) : null;
     if (data.variant && !productVariant) throw Object.assign(new Error("Select a variant that belongs to the chosen product."), { statusCode: 400 });
     if (productVariant && !location) throw Object.assign(new Error("A stock location is required for variant purchases."), { statusCode: 400 });
-    preparedItems.push({ data, vendor, location });
+    preparedItems.push({ data: { ...data, location: location._id.toString() }, vendor, location });
   }
 
   if (!samePurchaseInvoiceHeader(preparedItems)) {
@@ -209,8 +211,8 @@ const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") =>
   }, groupId);
   const created = [];
   try {
-    for (const item of dataItems) {
-      created.push(await createPurchaseLine(item, groupId, transaction._id, assignedLocationId));
+    for (const item of preparedItems) {
+      created.push(await createPurchaseLine(item.data, groupId, transaction._id, assignedLocationId));
     }
   } catch (error) {
     await recalculatePurchaseTransaction(transaction._id);
@@ -223,7 +225,7 @@ const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") =>
 
 router.get("/", async (request, response, next) => {
   try {
-    const filter = request.query.vendor ? { vendor: request.query.vendor } : {};
+    const filter = request.query.vendor ? { vendor: request.query.vendor, financiallyPosted: { $ne: false } } : { financiallyPosted: { $ne: false } };
     const assignedLocation = await assignedLocationFor(request);
     if (assignedLocation) {
       const locationFilter = assignedLocation.isDefault
@@ -378,6 +380,7 @@ router.put("/:id", async (request, response, next) => {
   try {
     let oldPurchase = await Purchase.findById(request.params.id);
     if (!oldPurchase) return response.status(404).json({ success: false, message: "Purchase entry not found" });
+    if (oldPurchase.financiallyPosted === false) return response.status(409).json({ success: false, message: "Purchase challan stock can only be changed through its challan document." });
     await ensurePurchaseTransactionForPurchase(oldPurchase);
     oldPurchase = await Purchase.findById(request.params.id);
     const assignedLocation = await assignedLocationFor(request);
@@ -450,6 +453,7 @@ router.delete("/:id", async (request, response, next) => {
   try {
     let purchase = await Purchase.findById(request.params.id);
     if (!purchase) return response.status(404).json({ success: false, message: "Purchase entry not found" });
+    if (purchase.financiallyPosted === false) return response.status(409).json({ success: false, message: "Purchase challan stock can only be changed through its challan document." });
     await ensurePurchaseTransactionForPurchase(purchase);
     purchase = await Purchase.findById(request.params.id);
     const assignedLocation = await assignedLocationFor(request);

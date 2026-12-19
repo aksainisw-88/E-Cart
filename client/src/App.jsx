@@ -37,6 +37,9 @@ import AdminTransactionReturns from "./pages/AdminTransactionReturns";
 import AdminStoreSetup from "./pages/AdminStoreSetup";
 import AdminDatabaseSetup from "./pages/AdminDatabaseSetup";
 import AdminShareStore from "./pages/AdminShareStore";
+import AdminTransactionSeries from "./pages/AdminTransactionSeries";
+import AdminTransactionDocuments from "./pages/AdminTransactionDocuments";
+import AdminSettlementEntry from "./pages/AdminSettlementEntry";
 import TenantPathEntry from "./components/TenantPathEntry";
 
 const RequireCustomerAuth = ({ children }) => {
@@ -118,6 +121,12 @@ function App() {
           <Route path="purchase-return" element={<AdminTransactionReturns type="Purchase Return" />} />
           <Route path="pos" element={<AdminSection section="pos" />} />
           <Route path="purchase-entry" element={<AdminSection section="purchase-entry" />} />
+          <Route path="purchase-order" element={<AdminTransactionDocuments documentType="Purchase Order" />} />
+          <Route path="purchase-challan" element={<AdminTransactionDocuments documentType="Purchase Challan" />} />
+          <Route path="sales-order" element={<AdminTransactionDocuments documentType="Sales Order" />} />
+          <Route path="sales-challan" element={<AdminTransactionDocuments documentType="Sales Challan" />} />
+          <Route path="payment-entry" element={<AdminSettlementEntry documentType="Payment Entry" />} />
+          <Route path="receipt-entry" element={<AdminSettlementEntry documentType="Receipt Entry" />} />
           <Route path="vendors" element={<AdminSection section="vendors" />} />
           <Route path="payments" element={<AdminSection section="payments" />} />
           <Route path="store" element={<AdminSection section="store" />} />
@@ -127,6 +136,7 @@ function App() {
           <Route path="hero-slider" element={<AdminHeroSlider />} />
           <Route path="store/delivery" element={<AdminDeliveryArea />} />
           <Route path="settings" element={<AdminSection section="settings" />} />
+          <Route path="transaction-series" element={<AdminTransactionSeries />} />
           <Route path="offers" element={<AdminSection section="offers" />} />
           <Route path="support" element={<AdminSection section="support" />} />
         </Route>

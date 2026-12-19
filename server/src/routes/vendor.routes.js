@@ -2,10 +2,13 @@ const express = require("express");
 const { z } = require("zod");
 const Vendor = require("../models/Vendor");
 const VendorPayment = require("../models/VendorPayment");
+const SettlementEntry = require("../models/SettlementEntry");
 const Purchase = require("../models/Purchase");
+const PurchaseTrn = require("../models/PurchaseTrn");
 const { ensurePurchaseTransactionForPurchase, syncPurchaseDetail } = require("../utils/purchaseTransactions");
 const StoreLocation = require("../models/StoreLocation");
 const PurchaseAdjustment = require("../models/PurchaseAdjustment");
+const { getNextTransactionNumber } = require("../utils/transactionSeries");
 
 const router = express.Router();
 const vendorSchema = z.object({
@@ -37,7 +40,7 @@ router.get("/", async (request, response, next) => {
     const location = await assignedLocationFor(request);
     if (!location) return response.json({ success: true, data: vendors, locationRestricted: false });
     const [purchases, adjustments] = await Promise.all([
-      Purchase.find(locationPurchaseFilter(location)).select("vendor total paidAmount").lean(),
+      Purchase.find({ ...locationPurchaseFilter(location), financiallyPosted: { $ne: false } }).select("vendor total paidAmount").lean(),
       PurchaseAdjustment.find({ location: location._id, vendor: { $ne: null } }).select("vendor balanceAdjustment").lean(),
     ]);
     const balances = new Map();
@@ -81,7 +84,7 @@ router.get("/:id/payments", async (request, response, next) => {
     const location = await assignedLocationFor(request);
     const filter = { vendor: request.params.id };
     if (location) {
-      const purchases = await Purchase.find({ vendor: request.params.id, ...locationPurchaseFilter(location) }).select("_id").lean();
+      const purchases = await Purchase.find({ vendor: request.params.id, ...locationPurchaseFilter(location), financiallyPosted: { $ne: false } }).select("_id").lean();
       filter.purchase = { $in: purchases.map((purchase) => purchase._id) };
     }
     const payments = await VendorPayment.find(filter).sort({ paymentDate: -1, createdAt: -1 });
@@ -99,7 +102,7 @@ router.post("/:id/payments", async (request, response, next) => {
     let scopedPendingAmount = Number(vendor.pendingAmount) || 0;
     if (location) {
       const [purchases, adjustments] = await Promise.all([
-        Purchase.find({ vendor: vendor._id, ...locationPurchaseFilter(location) }).select("total paidAmount").lean(),
+        Purchase.find({ vendor: vendor._id, ...locationPurchaseFilter(location), financiallyPosted: { $ne: false } }).select("total paidAmount").lean(),
         PurchaseAdjustment.find({ vendor: vendor._id, location: location._id }).select("balanceAdjustment").lean(),
       ]);
       scopedPendingAmount = purchases.reduce((sum, purchase) => sum + Math.max(0, Number(purchase.total || 0) - Number(purchase.paidAmount || 0)), 0)
@@ -116,7 +119,30 @@ router.post("/:id/payments", async (request, response, next) => {
       if (data.amount > invoiceBalance) return response.status(400).json({ success: false, message: "Payment cannot exceed the selected invoice balance." });
     }
     if (location && !purchase) return response.status(404).json({ success: false, message: "Purchase invoice not found at your assigned location." });
-    const payment = await VendorPayment.create({ ...data, purchase: purchase?._id, vendor: vendor._id });
+    let transactionLocationId = purchase?.location || location?._id;
+    if (!transactionLocationId) {
+      transactionLocationId = (await StoreLocation.findOne({ isDefault: true, active: true }).select("_id").lean())?._id;
+    }
+    if (!transactionLocationId) return response.status(400).json({ success: false, message: "An active store location is required to record a payment." });
+    const paymentNumber = await getNextTransactionNumber("Payment Entry", transactionLocationId, data.paymentDate);
+    const settlementEntry = await SettlementEntry.create({
+      documentNumber: paymentNumber,
+      documentType: "Payment Entry",
+      location: transactionLocationId,
+      vendor: vendor._id,
+      partyName: vendor.name,
+      paymentMode: data.paymentMode,
+      entryDate: data.paymentDate,
+      amount: data.amount,
+      notes: data.notes,
+      allocations: purchase?.purchaseTrn ? [{
+        purchaseTrn: purchase.purchaseTrn,
+        invoiceNumber: (await PurchaseTrn.findById(purchase.purchaseTrn).select("invoiceNumber").lean())?.invoiceNumber || purchase.invoiceNumber,
+        amount: data.amount,
+      }] : [],
+      createdBy: request.user.id,
+    });
+    const payment = await VendorPayment.create({ ...data, paymentNumber, settlementEntry: settlementEntry._id, purchaseTrn: purchase?.purchaseTrn, location: transactionLocationId, purchase: purchase?._id, vendor: vendor._id });
     vendor.pendingAmount = Math.max(0, vendor.pendingAmount - data.amount);
     if (purchase) {
       purchase.paidAmount += data.amount;

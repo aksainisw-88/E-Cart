@@ -14,7 +14,7 @@ const saleItemSchema = new mongoose.Schema({
   taxCode: { type: String, trim: true, default: "" },
   taxRate: { type: Number, min: 0, default: 0 },
   taxAmount: { type: Number, min: 0, default: 0 },
-  quantity: { type: Number, required: true, min: 1 },
+  quantity: { type: Number, required: true, min: 0 },
   freeQuantity: { type: Number, min: 0, default: 0 },
   discount: { type: Number, min: 0, default: 0 },
   amount: { type: Number, required: true, min: 0 },
@@ -36,8 +36,9 @@ const posSaleSchema = new mongoose.Schema({
   taxRate: { type: Number, min: 0, default: 0 },
   tax: { type: Number, min: 0, default: 0 },
   total: { type: Number, required: true, min: 0 },
+  paidAmount: { type: Number, min: 0, default: 0 },
   paymentMode: { type: String, enum: ["Cash", "UPI", "Card", "Credit", "Cheque", "Online", "COD"], required: true },
-  paymentStatus: { type: String, enum: ["Paid", "Pending"], default: "Paid" },
+  paymentStatus: { type: String, enum: ["Paid", "Partially paid", "Pending"], default: "Paid" },
 }, { timestamps: true });
 
 module.exports = createTenantModel("PosSale", posSaleSchema);

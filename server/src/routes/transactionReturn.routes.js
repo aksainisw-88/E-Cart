@@ -1,4 +1,3 @@
-const crypto = require("crypto");
 const express = require("express");
 const { z } = require("zod");
 const PosSale = require("../models/PosSale");
@@ -7,6 +6,7 @@ const Purchase = require("../models/Purchase");
 const TransactionReturn = require("../models/TransactionReturn");
 const Vendor = require("../models/Vendor");
 const StoreLocation = require("../models/StoreLocation");
+const { getNextTransactionNumber } = require("../utils/transactionSeries");
 
 const router = express.Router();
 const entryTypes = ["Sales Return", "Replacement", "Purchase Return"];
@@ -23,7 +23,7 @@ const createSchema = z.object({
   })).min(1).max(100),
 });
 
-const entryNumber = (type) => `${type === "Purchase Return" ? "PR" : type === "Replacement" ? "REP" : "SR"}-${new Date().getFullYear()}-${crypto.randomInt(100000, 1000000)}`;
+const entryNumber = (type, locationId, date) => getNextTransactionNumber(type, locationId, date);
 const purchaseAvailable = (purchase) => Number(purchase.remainingQuantity ?? (Number(purchase.quantity || 0) + Number(purchase.freeQuantity || 0)));
 const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const assignedLocationFor = async (request) => {
@@ -130,7 +130,7 @@ router.get("/sources", async (request, response, next) => {
     const parsed = listSchema.safeParse(request.query);
     if (!parsed.success) return response.status(400).json({ success: false, message: "Choose a valid return module." });
     if (parsed.data.type === "Purchase Return") {
-      const purchases = await Purchase.find(purchaseLocationFilter(assignedLocation)).populate("vendor", "name").populate("location", "name").sort({ purchaseDate: -1, createdAt: -1 }).limit(500).lean();
+      const purchases = await Purchase.find({ ...purchaseLocationFilter(assignedLocation), financiallyPosted: { $ne: false } }).populate("vendor", "name").populate("location", "name").sort({ purchaseDate: -1, createdAt: -1 }).limit(500).lean();
       const groups = new Map();
       purchases.forEach((purchase) => {
         const vendorInvoiceNumber = String(purchase.vendorInvoiceNumber || "").trim();
@@ -247,9 +247,10 @@ router.post("/", async (request, response, next) => {
         if (/^[a-f\d]{24}$/i.test(data.sourceEntryId)) {
           const source = await Purchase.findById(data.sourceEntryId).populate("vendor", "name pendingAmount").populate("location", "name");
           if (!source) return response.status(404).json({ success: false, message: "The selected purchase entry was not found." });
+          if (source.financiallyPosted === false) return response.status(409).json({ success: false, message: "Invoice a purchase challan before creating a purchase return." });
           if (!purchaseMatchesLocation(source, assignedLocation)) return response.status(404).json({ success: false, message: "The selected purchase entry was not found at your assigned location." });
           if (source.invoiceGroupId) {
-            purchases = await Purchase.find({ invoiceGroupId: source.invoiceGroupId, ...purchaseLocationFilter(assignedLocation) }).populate("vendor", "name pendingAmount").populate("location", "name");
+            purchases = await Purchase.find({ invoiceGroupId: source.invoiceGroupId, ...purchaseLocationFilter(assignedLocation), financiallyPosted: { $ne: false } }).populate("vendor", "name pendingAmount").populate("location", "name");
           } else if (String(source.vendorInvoiceNumber || "").trim()) {
             const dayStart = new Date(source.purchaseDate || source.createdAt);
             dayStart.setUTCHours(0, 0, 0, 0);
@@ -260,12 +261,13 @@ router.post("/", async (request, response, next) => {
               vendorInvoiceNumber: { $regex: `^${escapeRegExp(String(source.vendorInvoiceNumber).trim())}$`, $options: "i" },
               purchaseDate: { $gte: dayStart, $lt: dayEnd },
               location: source.location?._id || null,
+              financiallyPosted: { $ne: false },
             }).populate("vendor", "name pendingAmount").populate("location", "name");
           } else {
             purchases = [source];
           }
         } else {
-          purchases = await Purchase.find({ invoiceGroupId: data.sourceEntryId, ...purchaseLocationFilter(assignedLocation) }).populate("vendor", "name pendingAmount").populate("location", "name");
+          purchases = await Purchase.find({ invoiceGroupId: data.sourceEntryId, ...purchaseLocationFilter(assignedLocation), financiallyPosted: { $ne: false } }).populate("vendor", "name pendingAmount").populate("location", "name");
         }
         if (!purchases.length) return response.status(404).json({ success: false, message: "The selected purchase entry was not found." });
         if (purchases.some((purchase) => !purchaseMatchesLocation(purchase, assignedLocation))) return response.status(403).json({ success: false, message: "A selected purchase line is outside your assigned location." });
@@ -385,7 +387,8 @@ router.post("/", async (request, response, next) => {
         }
       }
 
-      const entry = await TransactionReturn.create({ returnNumber: entryNumber(data.type), ...returnData });
+      const returnNumber = await entryNumber(data.type === "Purchase Return" ? "Purchase Return" : data.type, returnData.location, data.invoiceDate);
+      const entry = await TransactionReturn.create({ returnNumber, ...returnData });
       response.status(201).json({ success: true, data: entry });
     } catch (error) {
       for (const change of changes.reverse()) {

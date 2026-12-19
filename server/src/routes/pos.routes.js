@@ -1,4 +1,3 @@
-const crypto = require("crypto");
 const express = require("express");
 const { z } = require("zod");
 
@@ -8,6 +7,7 @@ const Product = require("../models/Product");
 const Purchase = require("../models/Purchase");
 const StoreLocation = require("../models/StoreLocation");
 const User = require("../models/User");
+const { getNextTransactionNumber } = require("../utils/transactionSeries");
 
 const router = express.Router();
 const fulfillmentSchema = z.object({
@@ -47,7 +47,7 @@ router.get("/batches", async (request, response, next) => {
     const location = await StoreLocation.findOne({ _id: locationId, active: true }).select("_id isDefault").lean();
     if (!location) return response.status(400).json({ success: false, message: "Select an active store location." });
     const purchaseLocationFilter = location.isDefault
-      ? { $or: [{ location: location._id }, { location: null }] }
+      ? { $and: [{ $or: [{ location: location._id }, { location: null }] }] }
       : { location: location._id };
     await Purchase.updateMany(
       { product: productId, ...purchaseLocationFilter, remainingQuantity: { $exists: false } },
@@ -151,7 +151,7 @@ router.post("/orders/:orderId/invoice", async (request, response, next) => {
     }
 
     const promotionDiscount = Number(order.promoDiscount) || 0;
-    const invoiceNumber = `POS-${new Date().getFullYear()}-${crypto.randomInt(100000, 1000000)}`;
+    const invoiceNumber = await getNextTransactionNumber("Sales Invoice", location._id, new Date());
     let sale;
     try {
       sale = await PosSale.create({
@@ -264,7 +264,7 @@ router.post("/sales", async (request, response, next) => {
     const productMap = new Map(products.map((product) => [product._id.toString(), product]));
     if (productMap.size !== productIds.length) return response.status(400).json({ success: false, message: "One or more products are unavailable for sale." });
     const purchaseLocationFilter = location.isDefault
-      ? { $or: [{ location: location._id }, { location: null }] }
+      ? { $and: [{ $or: [{ location: location._id }, { location: null }] }] }
       : { location: location._id };
 
     await Purchase.updateMany(
@@ -358,7 +358,7 @@ router.post("/sales", async (request, response, next) => {
     const taxableAmount = Math.max(subtotal - discount, 0);
     const taxRate = taxableAmount > 0 ? Number((tax / taxableAmount * 100).toFixed(4)) : 0;
     const total = Number((taxableAmount + tax).toFixed(2));
-    const invoiceNumber = `POS-${new Date().getFullYear()}-${crypto.randomInt(100000, 1000000)}`;
+    const invoiceNumber = await getNextTransactionNumber("Sales Invoice", location._id, new Date());
     const sale = await PosSale.create({
       invoiceNumber,
       customer: customer?._id,

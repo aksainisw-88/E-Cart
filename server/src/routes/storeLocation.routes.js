@@ -5,6 +5,7 @@ const StoreLocation = require("../models/StoreLocation");
 const StoreSettings = require("../models/StoreSettings");
 const User = require("../models/User");
 const { requireAuth, requireRole, requireAnyMenuPermission, requireOptionalAuth } = require("../middleware/auth");
+const { ensureTransactionSeriesForLocation } = require("../utils/transactionSeries");
 
 const router = express.Router();
 const accessRequestSchema = z.object({ locationId: z.string().regex(/^[a-f\d]{24}$/i) });
@@ -35,7 +36,9 @@ const ensureDefaultLocation = async () => {
     pincode: settings?.deliveryPincode || "",
     active: true,
   };
-  return StoreLocation.findOneAndUpdate({ isDefault: true }, { $setOnInsert: values }, { new: true, upsert: true, setDefaultsOnInsert: true }).lean();
+  const location = await StoreLocation.findOneAndUpdate({ isDefault: true }, { $setOnInsert: values }, { new: true, upsert: true, setDefaultsOnInsert: true }).lean();
+  await ensureTransactionSeriesForLocation(location);
+  return location;
 };
 
 router.get("/", requireOptionalAuth, async (request, response, next) => {
@@ -91,6 +94,7 @@ router.post("/", ...adminOnly, async (request, response, next) => {
   try {
     const data = storeSchema.parse(request.body);
     const store = await StoreLocation.create(data);
+    await ensureTransactionSeriesForLocation(store);
     response.status(201).json({ success: true, data: store });
   } catch (error) { next(error); }
 });

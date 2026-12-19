@@ -11,6 +11,7 @@ const StoreLocation = require("../models/StoreLocation");
 const User = require("../models/User");
 const { requireAnyRole } = require("../middleware/auth");
 const { calculateOfferDiscount } = require("../utils/offerPricing");
+const { getNextTransactionNumber } = require("../utils/transactionSeries");
 
 const router = express.Router();
 const staffOrderFilter = (request, orderId) => ({
@@ -85,9 +86,7 @@ router.post("/", requireAnyRole("customer"), async (request, response, next) => 
     } else {
       selectedStore = await StoreLocation.findOne({ isDefault: true, active: true }).select("_id isDefault").lean();
     }
-    if (customer?.customerType === "B2B" && !selectedStore) {
-      return response.status(400).json({ success: false, message: "Select a store for this business order." });
-    }
+    if (!selectedStore) return response.status(400).json({ success: false, message: "An active store location is required before placing an order." });
     const subtotal = data.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const discount = data.items.reduce((sum, item) => {
       const originalPrice = Number(item.originalPrice) || 0;
@@ -134,7 +133,8 @@ router.post("/", requireAnyRole("customer"), async (request, response, next) => 
       return response.status(503).json({ success: false, message: "Razorpay is not configured on the server." });
     }
     const razorpay = isRazorpay ? createRazorpayClient(razorpayConfig) : null;
-    const order = await Order.create({ orderNumber: `EM-${crypto.randomInt(10000, 99999)}`, customer: request.user.id, store: selectedStore?._id, items: data.items.map((item) => { const originalPrice = Number(item.originalPrice) || 0; const percentageDiscount = item.price * ((Number(item.discount) || 0) / 100); const discountAmount = originalPrice > item.price ? originalPrice - item.price : percentageDiscount; const product = productMap.get(item.id); return { product: item.id, name: item.name, price: item.price, costPrice: costPrices.get(item.id) || 0, originalPrice, discount: item.discount || 0, discountAmount, quantity: item.quantity, image: item.image, returnEligible: product.returnEligible ?? true, replaceEligible: Boolean(product.replaceEligible) }; }), shipping: data.shipping, subtotal, discount, promoCode, promoDiscount, delivery, total: Math.max(0, subtotal + delivery - promoDiscount), paymentMethod: data.paymentMethod, paymentStatus: data.paymentMethod === "cod" || isRazorpay ? "Pending" : "Paid" });
+    const orderNumber = await getNextTransactionNumber("Customer Order", selectedStore._id, new Date());
+    const order = await Order.create({ orderNumber, customer: request.user.id, store: selectedStore._id, items: data.items.map((item) => { const originalPrice = Number(item.originalPrice) || 0; const percentageDiscount = item.price * ((Number(item.discount) || 0) / 100); const discountAmount = originalPrice > item.price ? originalPrice - item.price : percentageDiscount; const product = productMap.get(item.id); return { product: item.id, name: item.name, price: item.price, costPrice: costPrices.get(item.id) || 0, originalPrice, discount: item.discount || 0, discountAmount, quantity: item.quantity, image: item.image, returnEligible: product.returnEligible ?? true, replaceEligible: Boolean(product.replaceEligible) }; }), shipping: data.shipping, subtotal, discount, promoCode, promoDiscount, delivery, total: Math.max(0, subtotal + delivery - promoDiscount), paymentMethod: data.paymentMethod, paymentStatus: data.paymentMethod === "cod" || isRazorpay ? "Pending" : "Paid" });
     const stockUpdate = await Product.bulkWrite(data.items.map((item) => {
       const usesLocationStock = Boolean(selectedStore && productMap.get(item.id)?.locationStock?.length);
       const filter = { _id: item.id, stock: { $gte: item.quantity } };

@@ -116,8 +116,8 @@ const AdminPurchaseEntry = () => {
   }, [entries]);
   const filteredInvoices = useMemo(() => invoiceGroups.filter((group) => {
     const { first, items } = group;
-    const lineSearch = items.map((item) => `${item.invoiceNumber || ""} ${item.productName || item.product?.name || ""} ${item.variant || ""} ${item.batchNumber || ""}`).join(" ");
-    const searchableText = `${first.invoiceNumber || ""} ${first.vendorInvoiceNumber || ""} ${first.referenceNumber || ""} ${first.vendor?.name || ""} ${first.location?.name || ""} ${lineSearch}`.toLowerCase();
+    const lineSearch = items.map((item) => `${item.purchaseTrn?.invoiceNumber || item.invoiceNumber || ""} ${item.productName || item.product?.name || ""} ${item.variant || ""} ${item.batchNumber || ""}`).join(" ");
+    const searchableText = `${first.purchaseTrn?.invoiceNumber || ""} ${first.invoiceNumber || ""} ${first.vendorInvoiceNumber || ""} ${first.referenceNumber || ""} ${first.vendor?.name || ""} ${first.location?.name || ""} ${lineSearch}`.toLowerCase();
     const entryDate = String(first.purchaseDate || "").slice(0, 10);
     return searchableText.includes(historyQuery.trim().toLowerCase()) && (!dateFrom || entryDate >= dateFrom) && (!dateTo || entryDate <= dateTo);
   }), [invoiceGroups, historyQuery, dateFrom, dateTo]);
@@ -389,7 +389,7 @@ const AdminPurchaseEntry = () => {
                 const paymentStatus = amountDue <= 0 ? "Paid" : group.paidAmount > 0 ? "Partially paid" : "Pending";
                 const productSummary = group.items.slice(0, 2).map((item) => item.productName || item.product?.name || "Product").join(", ");
                 return <tr key={group.key} className="text-slate-700 odd:bg-white even:bg-slate-50/60 hover:bg-sky-50">
-                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 font-semibold text-primary">{entry.vendorInvoiceNumber || entry.invoiceNumber || "—"}</td>
+                  <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2 font-semibold text-primary">{group.transaction?.invoiceNumber || entry.invoiceNumber || "—"}{entry.vendorInvoiceNumber && <span className="block text-[10px] font-normal text-slate-500">Vendor: {entry.vendorInvoiceNumber}</span>}</td>
                   <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{entry.purchaseDate ? new Date(entry.purchaseDate).toLocaleDateString("en-GB") : "—"}</td>
                   <td className="whitespace-nowrap border-r border-slate-100 px-3 py-2">{entry.referenceNumber || "—"}</td>
                   <td className="border-r border-slate-100 px-3 py-2 font-medium">{entry.vendor?.name || "—"}</td>
