@@ -16,6 +16,9 @@ const vendorSchema = z.object({
   phone: z.string().trim().max(30).optional().default(""),
   email: z.string().trim().email().optional().or(z.literal("")).default(""),
   address: z.string().trim().max(300).optional().default(""),
+  creditDays: z.coerce.number().int().min(0).max(3650).optional().default(30),
+  creditAmount: z.coerce.number().min(0).optional().default(0),
+  overdueDays: z.coerce.number().int().min(0).max(3650).optional().default(0),
 });
 const paymentSchema = z.object({
   amount: z.coerce.number().positive(),

@@ -94,6 +94,7 @@ const createPurchaseTransaction = async (data, invoiceGroupId) => {
     referenceNumber: data.referenceNumber || "",
     location: locationId,
     purchaseDate: data.purchaseDate,
+    creditDueDate: data.creditDueDate,
   });
   return purchaseTrn;
 };

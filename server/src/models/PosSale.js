@@ -39,6 +39,7 @@ const posSaleSchema = new mongoose.Schema({
   paidAmount: { type: Number, min: 0, default: 0 },
   paymentMode: { type: String, enum: ["Cash", "UPI", "Card", "Credit", "Cheque", "Online", "COD"], required: true },
   paymentStatus: { type: String, enum: ["Paid", "Partially paid", "Pending"], default: "Paid" },
+  creditDueDate: { type: Date },
 }, { timestamps: true });
 
 module.exports = createTenantModel("PosSale", posSaleSchema);

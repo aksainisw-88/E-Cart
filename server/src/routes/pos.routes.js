@@ -8,6 +8,7 @@ const Purchase = require("../models/Purchase");
 const StoreLocation = require("../models/StoreLocation");
 const User = require("../models/User");
 const { getNextTransactionNumber } = require("../utils/transactionSeries");
+const { assertCustomerCreditAllowed, createCreditDueDate } = require("../utils/creditPolicy");
 const { createSalesInvoiceLedger } = require("../utils/transactionLedger");
 
 const router = express.Router();
@@ -266,7 +267,7 @@ router.post("/sales", async (request, response, next) => {
     if (!parsed.success) return response.status(400).json({ success: false, message: "Check the invoice details and product quantities." });
     const data = parsed.data;
     if (request.user.locationId && data.locationId !== request.user.locationId) return response.status(403).json({ success: false, message: "You can only create POS sales at your assigned store location." });
-    const customer = data.customerId ? await User.findOne({ _id: data.customerId, role: "customer", status: "Active" }).select("name customerSource").lean() : null;
+    const customer = data.customerId ? await User.findOne({ _id: data.customerId, role: "customer", status: "Active" }).select("name customerSource creditDays creditAmount overdueDays").lean() : null;
     if (data.customerId && !customer) return response.status(400).json({ success: false, message: "Select an active customer." });
     const location = await StoreLocation.findOne({ _id: request.user.locationId || data.locationId, active: true }).select("_id name isDefault").lean();
     if (!location) return response.status(400).json({ success: false, message: "Select an active store location." });
@@ -370,7 +371,14 @@ router.post("/sales", async (request, response, next) => {
     const taxableAmount = Math.max(subtotal - discount, 0);
     const taxRate = taxableAmount > 0 ? Number((tax / taxableAmount * 100).toFixed(4)) : 0;
     const total = Number((taxableAmount + tax).toFixed(2));
-    const invoiceNumber = await getNextTransactionNumber("Sales Invoice", location._id, new Date());
+    const saleDate = new Date();
+    let creditDueDate;
+    if (data.paymentMode === "Credit") {
+      if (!customer) return response.status(400).json({ success: false, message: "Select a customer before creating a credit sale." });
+      await assertCustomerCreditAllowed(customer, total);
+      creditDueDate = createCreditDueDate(saleDate, customer.creditDays);
+    }
+    const invoiceNumber = await getNextTransactionNumber("Sales Invoice", location._id, saleDate);
     const sale = await PosSale.create({
       invoiceNumber,
       customer: customer?._id,
@@ -387,6 +395,7 @@ router.post("/sales", async (request, response, next) => {
       total,
       paymentMode: data.paymentMode,
       paymentStatus: data.paymentMode === "Credit" ? "Pending" : "Paid",
+      creditDueDate,
     });
 
     const quantitiesByProduct = new Map();

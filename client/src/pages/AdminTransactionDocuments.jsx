@@ -24,7 +24,6 @@ const AdminTransactionDocuments = ({ documentType }) => {
   const [vendor, setVendor] = useState("");
   const [vendorInvoiceNumber, setVendorInvoiceNumber] = useState("");
   const [customer, setCustomer] = useState("");
-  const [partyName, setPartyName] = useState("");
   const [documentDate, setDocumentDate] = useState(localDate);
   const [referenceNumber, setReferenceNumber] = useState("");
   const [notes, setNotes] = useState("");
@@ -147,7 +146,6 @@ const AdminTransactionDocuments = ({ documentType }) => {
           vendor: purchase ? vendor : "",
           vendorInvoiceNumber,
           customer: purchase ? "" : customer,
-          partyName,
           documentDate,
           referenceNumber,
           notes,
@@ -170,7 +168,6 @@ const AdminTransactionDocuments = ({ documentType }) => {
       setVendor("");
       setVendorInvoiceNumber("");
       setCustomer("");
-      setPartyName("");
       setReferenceNumber("");
       setNotes("");
       setMessage(`${documentType} ${result.data.documentNumber} created.`);
@@ -226,8 +223,7 @@ const AdminTransactionDocuments = ({ documentType }) => {
           <div><p className={`text-xs font-bold uppercase tracking-wider ${purchase ? "text-sky-700" : "text-emerald-700"}`}>Document setup</p><h2 className="mt-1 text-lg font-bold text-slate-900">Party and reference details</h2><p className="mt-1 text-xs text-slate-500">Choose the branch and document information before adding products.</p></div>
         <div className="grid gap-4 md:grid-cols-3">
           <label className="text-sm font-medium text-slate-700">Store location<select required value={location} onChange={(event) => setLocation(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3">{locations.map((entry) => <option key={entry._id} value={entry._id}>{entry.name}</option>)}</select></label>
-          <label className="text-sm font-medium text-slate-700">{purchase ? "Vendor" : "Customer"}<select required={purchase} value={purchase ? vendor : customer} onChange={(event) => purchase ? setVendor(event.target.value) : setCustomer(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3"><option value=""> {purchase ? "Select vendor" : "Walk-in customer"} </option>{partyOptions.map((entry) => <option key={entry._id} value={entry._id}>{entry.name}</option>)}</select></label>
-          {!purchase && !customer && <label className="text-sm font-medium text-slate-700">Customer name<input value={partyName} onChange={(event) => setPartyName(event.target.value)} maxLength={120} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3" placeholder="Walk-in Customer" /></label>}
+          <label className="text-sm font-medium text-slate-700">{purchase ? "Vendor" : "Customer"}<select required value={purchase ? vendor : customer} onChange={(event) => purchase ? setVendor(event.target.value) : setCustomer(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3"><option value=""> {purchase ? "Select vendor" : "Select customer"} </option>{partyOptions.map((entry) => <option key={entry._id} value={entry._id}>{entry.name}</option>)}</select>{!purchase && <span className="mt-1 block text-xs font-normal text-slate-500">A customer account is required because sales invoices use credit terms.</span>}</label>
           <label className="text-sm font-medium text-slate-700">Document date<input required type="date" value={documentDate} onChange={(event) => setDocumentDate(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3" /></label>
           <label className="text-sm font-medium text-slate-700">Reference number<input value={referenceNumber} onChange={(event) => setReferenceNumber(event.target.value)} maxLength={120} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3" /></label>
           {documentType === "Purchase Challan" && <label className="text-sm font-medium text-slate-700">Supplier invoice number<input value={vendorInvoiceNumber} onChange={(event) => setVendorInvoiceNumber(event.target.value)} maxLength={120} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3" /></label>}

@@ -26,6 +26,7 @@ const purchaseTrnSchema = new mongoose.Schema(
     referenceNumber: { type: String, trim: true, default: "" },
     location: { type: mongoose.Schema.Types.ObjectId, ref: "StoreLocation" },
     purchaseDate: { type: Date, required: true },
+    creditDueDate: { type: Date },
     lineCount: { type: Number, min: 0, default: 0 },
     amount: { type: Number, min: 0, default: 0 },
     taxAmount: { type: Number, min: 0, default: 0 },

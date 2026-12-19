@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Pencil, Plus, Search, Trash2, UserCheck, UserX, X } from "lucide-react";
 
 const API_URL = import.meta.env.VITE_API_URL || "";
-const emptyCustomerForm = { name: "", email: "", phone: "", address: "", locality: "", pincode: "", district: "", state: "", gstin: "", panNumber: "", gender: "" };
+const emptyCustomerForm = { name: "", email: "", phone: "", address: "", locality: "", pincode: "", district: "", state: "", gstin: "", panNumber: "", gender: "", creditDays: 30, creditAmount: 0, overdueDays: 0 };
 
 const AdminCustomers = () => {
   const [customers, setCustomers] = useState([]);
@@ -131,6 +131,7 @@ const AdminCustomers = () => {
                   "Source",
                   "Orders",
                   "Total spent",
+                  "Credit terms",
                   "Status",
                   "Actions",
                 ].map((heading) => (
@@ -163,6 +164,7 @@ const AdminCustomers = () => {
                   <td className="px-5 py-4 font-medium text-slate-700">
                     ₹{customer.totalSpent}
                   </td>
+                  <td className="px-5 py-4 text-slate-600"><span className="block font-medium">{customer.creditDays ?? 30} days · {Number(customer.creditAmount) > 0 ? `₹${Number(customer.creditAmount).toLocaleString("en-IN")}` : "No limit"}</span><span className="mt-1 block text-xs text-slate-400">{customer.overdueDays ?? 0} overdue grace days</span></td>
                   <td className="px-5 py-4">
                     <span
                       className={`rounded-full px-2.5 py-1 text-xs font-semibold ${customer.status === "Active" ? "bg-emerald-50 text-emerald-700" : customer.status === "Pending" ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}
@@ -203,6 +205,9 @@ const AdminCustomers = () => {
             <label className="text-sm font-semibold text-slate-700">State<input maxLength={120} value={form.state} onChange={(event) => setForm((current) => ({ ...current, state: event.target.value }))} className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-primary" /></label>
             <label className="text-sm font-semibold text-slate-700">GST number<input maxLength={15} value={form.gstin} onChange={(event) => setForm((current) => ({ ...current, gstin: event.target.value.toUpperCase() }))} className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm uppercase outline-none focus:border-primary" /></label>
             <label className="text-sm font-semibold text-slate-700">PAN number<input maxLength={10} value={form.panNumber} onChange={(event) => setForm((current) => ({ ...current, panNumber: event.target.value.toUpperCase() }))} className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm uppercase outline-none focus:border-primary" /></label>
+            <label className="text-sm font-semibold text-slate-700">Credit days<input required type="number" min="0" max="3650" step="1" value={form.creditDays} onChange={(event) => setForm((current) => ({ ...current, creditDays: event.target.value }))} className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-primary" /></label>
+            <label className="text-sm font-semibold text-slate-700">Credit amount limit (₹)<input required type="number" min="0" step="0.01" value={form.creditAmount} onChange={(event) => setForm((current) => ({ ...current, creditAmount: event.target.value }))} className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-primary" /><span className="mt-1 block text-xs font-normal text-slate-400">Enter 0 for no limit.</span></label>
+            <label className="text-sm font-semibold text-slate-700">Overdue grace days<input required type="number" min="0" max="3650" step="1" value={form.overdueDays} onChange={(event) => setForm((current) => ({ ...current, overdueDays: event.target.value }))} className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-primary" /><span className="mt-1 block text-xs font-normal text-slate-400">Additional days after the credit term.</span></label>
           </div>
           {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
           <div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setFormOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button><button type="submit" disabled={saving} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-60">{saving ? "Saving..." : "Save customer"}</button></div>

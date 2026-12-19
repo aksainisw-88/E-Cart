@@ -19,6 +19,7 @@ const {
   samePurchaseInvoiceHeader,
   syncPurchaseDetail,
 } = require("../utils/purchaseTransactions");
+const { assertVendorCreditAllowed, createCreditDueDate } = require("../utils/creditPolicy");
 
 const router = express.Router();
 const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
@@ -193,7 +194,10 @@ const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") =>
     const productVariant = data.variant ? findVariant(product, data.variant) : null;
     if (data.variant && !productVariant) throw Object.assign(new Error("Select a variant that belongs to the chosen product."), { statusCode: 400 });
     if (productVariant && !location) throw Object.assign(new Error("A stock location is required for variant purchases."), { statusCode: 400 });
-    preparedItems.push({ data: { ...data, location: location._id.toString() }, vendor, location });
+    await product.populate("purchaseTaxCategory", "taxCode taxRate");
+    const taxRate = product.purchaseTaxCategory ? Number(product.purchaseTaxCategory.taxRate) || 0 : data.taxRate;
+    const amount = getAmounts({ ...data, taxRate }).total;
+    preparedItems.push({ data: { ...data, location: location._id.toString() }, vendor, location, amount });
   }
 
   if (!samePurchaseInvoiceHeader(preparedItems)) {
@@ -201,6 +205,8 @@ const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") =>
   }
 
   const firstItem = preparedItems[0];
+  const invoiceTotal = preparedItems.reduce((sum, item) => sum + item.amount, 0);
+  await assertVendorCreditAllowed(firstItem.vendor, invoiceTotal);
   const groupId = invoiceGroupId || `PINV-${randomUUID()}`;
   const transaction = await createPurchaseTransaction({
     vendor: firstItem.vendor._id,
@@ -208,6 +214,7 @@ const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") =>
     referenceNumber: firstItem.data.referenceNumber,
     location: firstItem.location?._id,
     purchaseDate: firstItem.data.purchaseDate,
+    creditDueDate: createCreditDueDate(firstItem.data.purchaseDate, firstItem.vendor.creditDays),
   }, groupId);
   const created = [];
   try {
@@ -423,6 +430,10 @@ router.put("/:id", async (request, response, next) => {
     const remainingQuantity = newPurchasedQuantity - soldQuantity;
     const sameVendor = Boolean(oldVendor && oldVendor._id.equals(vendor._id));
     const balanceVendor = sameVendor ? oldVendor : vendor;
+    const purchaseData = { ...data, taxCode: product.purchaseTaxCategory?.taxCode || data.taxCode, taxRate: product.purchaseTaxCategory ? Number(product.purchaseTaxCategory.taxRate) || 0 : data.taxRate };
+    const amounts = getAmounts(purchaseData);
+    const creditIncrease = sameVendor ? Math.max(0, amounts.total - Number(oldPurchase.total || 0)) : amounts.total;
+    if (creditIncrease > 0) await assertVendorCreditAllowed(balanceVendor, creditIncrease);
     if (sameProductLocation) {
       await changeProductStockAtLocation(stockProduct, location?._id, remainingQuantity - oldRemainingQuantity);
     } else if (oldProduct) {
@@ -432,8 +443,6 @@ router.put("/:id", async (request, response, next) => {
     if (oldVendor) oldVendor.pendingAmount = Math.max(0, oldVendor.pendingAmount - oldPurchase.total);
     if (oldProduct && !sameProduct) await oldProduct.save();
     if (oldVendor && !sameVendor) await oldVendor.save();
-    const purchaseData = { ...data, taxCode: product.purchaseTaxCategory?.taxCode || data.taxCode, taxRate: product.purchaseTaxCategory ? Number(product.purchaseTaxCategory.taxRate) || 0 : data.taxRate };
-    const amounts = getAmounts(purchaseData);
     const purchase = await Purchase.findByIdAndUpdate(request.params.id, { ...purchaseData, variant: productVariant?.name || "", ...amounts, remainingQuantity, invoiceNumber: oldPurchase.invoiceNumber, vendor: vendor._id, product: product._id, location: location?._id, productName: product.name }, { new: true, runValidators: true }).populate("vendor", "name").populate("product", "name").populate("location", "name city");
     if (!sameProductLocation) await changeProductStockAtLocation(stockProduct, location?._id, remainingQuantity);
     if (productVariant) updateVariantStock(stockProduct, productVariant.name, location?._id, remainingQuantity);

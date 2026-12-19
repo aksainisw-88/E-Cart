@@ -24,6 +24,7 @@ const {
   updateTransactionDocumentLedger,
 } = require("../utils/transactionLedger");
 const { getNextTransactionNumber } = require("../utils/transactionSeries");
+const { assertCustomerCreditAllowed, assertVendorCreditAllowed, createCreditDueDate } = require("../utils/creditPolicy");
 
 const router = express.Router();
 const documentTypes = ["Purchase Order", "Purchase Challan", "Sales Order", "Sales Challan"];
@@ -117,10 +118,10 @@ const buildDocument = async (data, location, userId) => {
     ? await Vendor.findById(data.vendor).select("_id name")
     : null;
   const customer = !purchase && data.customer
-    ? await User.findById(data.customer).select("_id name")
+    ? await User.findOne({ _id: data.customer, role: "customer", status: "Active" }).select("_id name")
     : null;
   if (purchase && !vendor) throw fail("Select a valid vendor.");
-  if (!purchase && data.customer && !customer) throw fail("Select a valid customer.");
+  if (!purchase && !customer) throw fail("Select a customer for sales documents so credit terms can be enforced.");
   const items = [];
   for (const line of data.items) {
     const product = await Product.findById(line.product)
@@ -321,6 +322,11 @@ router.post("/:id/post", async (request, response, next) => {
         item.purchaseBatches = [{ purchase: purchase._id, quantity }];
       }
     } else {
+      const customer = await User.findOne({ _id: document.customer, role: "customer", status: "Active" })
+        .select("_id name creditDays creditAmount overdueDays").lean();
+      if (!customer) throw fail("Select an active customer for a sales challan invoice.");
+      const expectedTotal = roundMoney(document.items.reduce((sum, item) => sum + Number(item.total || 0), 0));
+      await assertCustomerCreditAllowed(customer, expectedTotal);
       const locationBatches = locationFilter(location);
       const today = new Date();
       today.setUTCHours(0, 0, 0, 0);
@@ -406,6 +412,14 @@ router.post("/:id/invoice", async (request, response, next) => {
     if (!location) throw fail("The challan location is inactive.");
 
     if (document.documentType === "Purchase Challan") {
+      const vendorCreditAccount = await Vendor.findById(document.vendor).select("_id name creditDays creditAmount overdueDays pendingAmount");
+      if (!vendorCreditAccount) throw fail("The vendor for this purchase challan no longer exists.", 404);
+      const invoiceTotal = roundMoney(document.items.reduce(
+        (sum, item) => sum + Math.max(0, Number(item.quantity || 0) * Number(item.rate || 0) - Number(item.discount || 0)) + Number(item.taxAmount || 0),
+        0,
+      ));
+      await assertVendorCreditAllowed(vendorCreditAccount, invoiceTotal);
+      const purchaseDate = request.body.purchaseDate ? new Date(request.body.purchaseDate) : new Date();
       const invoiceGroupId = `DOC-${randomUUID()}`;
       const transaction = await createPurchaseTransaction({
         vendor: document.vendor,
@@ -413,7 +427,8 @@ router.post("/:id/invoice", async (request, response, next) => {
         referenceNumber: document.documentNumber,
         sourceDocument: document._id,
         location: document.location,
-        purchaseDate: request.body.purchaseDate ? new Date(request.body.purchaseDate) : new Date(),
+        purchaseDate,
+        creditDueDate: createCreditDueDate(purchaseDate, vendorCreditAccount.creditDays),
       }, invoiceGroupId);
       const purchaseIds = document.items.flatMap((item) => item.purchaseBatches.map((batch) => batch.purchase));
       const purchases = await Purchase.find({ _id: { $in: purchaseIds } });
@@ -452,6 +467,9 @@ router.post("/:id/invoice", async (request, response, next) => {
       document.invoice = transaction._id;
       document.invoiceModel = "PurchaseTrn";
     } else {
+      const customer = await User.findOne({ _id: document.customer, role: "customer", status: "Active" })
+        .select("_id name creditDays creditAmount overdueDays").lean();
+      if (!customer) throw fail("Select an active customer for a sales challan invoice.");
       const invoiceItems = [];
       let subtotal = 0;
       let itemDiscount = 0;
@@ -493,10 +511,13 @@ router.post("/:id/invoice", async (request, response, next) => {
           remainingFree -= free;
         }
       }
+      const invoiceDate = new Date();
+      const total = roundMoney(subtotal - itemDiscount + tax);
+      await assertCustomerCreditAllowed(customer, total);
       const sale = await PosSale.create({
-        invoiceNumber: await getNextTransactionNumber("Sales Invoice", document.location, new Date()),
-        customer: document.customer,
-        customerName: document.partyName || "Walk-in Customer",
+        invoiceNumber: await getNextTransactionNumber("Sales Invoice", document.location, invoiceDate),
+        customer: customer._id,
+        customerName: customer.name,
         customerSource: document.customer ? "Offline" : "Walk-in",
         location: document.location,
         items: invoiceItems,
@@ -505,9 +526,10 @@ router.post("/:id/invoice", async (request, response, next) => {
         discount: roundMoney(itemDiscount),
         taxRate: subtotal > itemDiscount ? Number((tax / (subtotal - itemDiscount) * 100).toFixed(4)) : 0,
         tax: roundMoney(tax),
-        total: roundMoney(subtotal - itemDiscount + tax),
+        total,
         paymentMode: "Credit",
         paymentStatus: "Pending",
+        creditDueDate: createCreditDueDate(invoiceDate, customer.creditDays),
       });
       try {
         await createSalesInvoiceLedger(sale, document._id);
