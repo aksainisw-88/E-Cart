@@ -206,3 +206,102 @@ textarea:focus {
 .admin-dark [class*="hover:border-primary"]:hover {
   border-color: #6ee7b7;
 }
+
+.transaction-workspace {
+  color-scheme: dark;
+  color: #e2e8f0;
+  background: #030712;
+  border: 1px solid #1e293b;
+  border-radius: 0.75rem;
+  padding: 1rem;
+}
+
+.transaction-workspace [class~="bg-white"],
+.transaction-workspace [class~="bg-slate-50"],
+.transaction-workspace [class~="bg-slate-50/60"],
+.transaction-workspace [class~="bg-slate-50/70"],
+.transaction-workspace [class~="bg-slate-100"],
+.transaction-workspace [class~="bg-gray-50"] {
+  background-color: #0b1220 !important;
+}
+
+.transaction-workspace [class*="bg-gradient-to-"] {
+  background-color: #0b1220 !important;
+  background-image: none !important;
+}
+
+.transaction-workspace [class*="border-slate-"],
+.transaction-workspace [class*="border-gray-"] {
+  border-color: #263449 !important;
+}
+
+.transaction-workspace [class~="text-slate-900"],
+.transaction-workspace [class~="text-slate-800"],
+.transaction-workspace [class~="text-slate-700"],
+.transaction-workspace [class~="text-gray-900"] {
+  color: #e2e8f0 !important;
+}
+
+.transaction-workspace [class~="text-slate-600"],
+.transaction-workspace [class~="text-slate-500"],
+.transaction-workspace [class~="text-slate-400"],
+.transaction-workspace [class~="text-gray-500"] {
+  color: #94a3b8 !important;
+}
+
+.transaction-workspace input,
+.transaction-workspace select,
+.transaction-workspace textarea {
+  color-scheme: dark;
+  background-color: #080f1c;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+
+.transaction-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.transaction-workspace select {
+  height: 2.25rem;
+  min-height: 2.25rem;
+}
+
+.transaction-workspace th,
+.transaction-workspace td {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.transaction-workspace input::placeholder,
+.transaction-workspace textarea::placeholder {
+  color: #64748b;
+}
+
+.transaction-workspace [class*="hover:bg-slate-50"]:hover,
+.transaction-workspace [class*="hover:bg-slate-100"]:hover,
+.transaction-workspace [class*="hover:bg-sky-50"]:hover,
+.transaction-workspace [class*="hover:bg-emerald-50"]:hover {
+  background-color: #172235 !important;
+}
+
+.transaction-workspace table {
+  color: #cbd5e1;
+}
+
+.transaction-workspace thead:not([class*="bg-sky-800"]):not([class*="bg-emerald-800"]) {
+  background-color: #111a2a !important;
+  color: #94a3b8;
+}
+
+.transaction-workspace tbody tr {
+  border-color: #1e293b;
+}
+
+.transaction-workspace tfoot,
+.transaction-workspace [class~="bg-slate-50/60"] {
+  background-color: #0b1220 !important;
+}
+
+@media (max-width: 640px) {
+  .transaction-workspace {
+    padding: 0.75rem;
+  }
+}

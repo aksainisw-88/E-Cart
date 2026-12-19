@@ -269,7 +269,7 @@ const AdminPurchaseEntry = () => {
   const hasPurchaseDraft = Boolean(editingId || purchaseItems.length || form.vendor || form.product || form.vendorInvoiceNumber);
 
   return (
-    <div className="mx-auto max-w-375">
+    <div className="transaction-workspace mx-auto max-w-375">
       <div className="mb-6 flex flex-col gap-5 rounded-2xl border border-sky-200 bg-gradient-to-r from-sky-50 via-white to-white p-5 shadow-sm xl:flex-row xl:items-end xl:justify-between">
         <div><p className="text-xs font-bold uppercase tracking-wider text-sky-700">Purchase module · Inventory</p><h1 className="mt-1 text-3xl font-bold text-slate-900">Purchase invoices</h1><p className="mt-2 text-sm text-slate-600">Review vendor invoices, received stock, and outstanding balances.</p><p className="mt-3 text-xs font-semibold text-slate-600">{entries.length} recorded · {formatCurrency(totalPurchase)} total</p></div>
         <div className="flex flex-wrap items-center gap-2">

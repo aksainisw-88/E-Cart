@@ -603,7 +603,7 @@ const AdminPos = () => {
   const totalSales = recentInvoices.reduce((sum, invoice) => sum + (Number(invoice.total) || 0), 0);
 
   return (
-    <div className="mx-auto max-w-375 space-y-6">
+    <div className="transaction-workspace mx-auto max-w-375 space-y-6">
       <header className="flex flex-col gap-5 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-white p-5 shadow-sm xl:flex-row xl:items-end xl:justify-between">
         <div><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Sales module · Store operations</p><h1 className="mt-1 text-3xl font-bold text-slate-900">Sales invoices</h1><p className="mt-2 text-sm text-slate-600">Create an invoice and deduct stock from the selected branch.</p><p className="mt-3 text-xs font-semibold text-slate-600">{recentInvoices.length} recorded · {formatCurrency(totalSales)} total</p></div>
         <div className="flex flex-wrap items-center gap-2">

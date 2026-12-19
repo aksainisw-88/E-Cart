@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
-import { apiUrl } from "../utils/api";
+import { apiUrl, parseApiResponse } from "../utils/api";
 
 const emptyItem = { product: "", variant: "", batchNumber: "", expiryDate: "", mrp: "", quantity: 1, freeQuantity: 0, rate: "", discount: 0 };
 const localDate = () => {
@@ -34,39 +34,30 @@ const AdminTransactionDocuments = ({ documentType }) => {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  const loadFormData = useCallback(async () => {
+    const loadList = async (path, fallbackMessage) => {
+      const response = await fetch(apiUrl(path), { credentials: "include" });
+      const result = await parseApiResponse(response, fallbackMessage);
+      return result.data || [];
+    };
+    const [locationData, productData, partyData] = await Promise.all([
+      loadList("/api/stores", "Unable to load store locations."),
+      loadList("/api/products", "Unable to load products."),
+      loadList(purchase ? "/api/vendors" : "/api/customers", `Unable to load ${purchase ? "vendors" : "customers"}.`),
+    ]);
+    return { locationData, productData, partyData };
+  }, [purchase]);
+
   const loadData = useCallback(async () => {
     if (!location) return;
-    const response = await fetch(`${apiUrl}/api/transaction-documents?documentType=${encodeURIComponent(documentType)}&location=${encodeURIComponent(location)}`, { credentials: "include" });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || "Unable to load transaction documents.");
+    const response = await fetch(apiUrl(`/api/transaction-documents?documentType=${encodeURIComponent(documentType)}&location=${encodeURIComponent(location)}`), { credentials: "include" });
+    const result = await parseApiResponse(response, "Unable to load transaction documents.");
     setDocuments(result.data || []);
   }, [documentType, location]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      fetch(`${apiUrl}/api/stores`, { credentials: "include" }).then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.message || "Unable to load store locations.");
-        return result.data || [];
-      }),
-      fetch(`${apiUrl}/api/products`, { credentials: "include" }).then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.message || "Unable to load products.");
-        return result.data || [];
-      }),
-      purchase
-        ? fetch(`${apiUrl}/api/vendors`, { credentials: "include" }).then(async (response) => {
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.message || "Unable to load vendors.");
-          return result.data || [];
-        })
-        : fetch(`${apiUrl}/api/customers`, { credentials: "include" }).then(async (response) => {
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.message || "Unable to load customers.");
-          return result.data || [];
-        }),
-    ]).then(([locationData, productData, partyData]) => {
+    loadFormData().then(({ locationData, productData, partyData }) => {
       if (!active) return;
       setLocations(locationData);
       setProducts(productData);
@@ -80,17 +71,14 @@ const AdminTransactionDocuments = ({ documentType }) => {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [purchase]);
+  }, [loadFormData, purchase]);
 
   useEffect(() => {
     let active = true;
     if (!location) return () => { active = false; };
-    fetch(`${apiUrl}/api/transaction-documents?documentType=${encodeURIComponent(documentType)}&location=${encodeURIComponent(location)}`, { credentials: "include" })
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.message || "Unable to load transaction documents.");
-        return result.data || [];
-      })
+    fetch(apiUrl(`/api/transaction-documents?documentType=${encodeURIComponent(documentType)}&location=${encodeURIComponent(location)}`), { credentials: "include" })
+      .then((response) => parseApiResponse(response, "Unable to load transaction documents."))
+      .then((result) => result.data || [])
       .then((data) => { if (active) setDocuments(data); })
       .catch((requestError) => { if (active) setError(requestError.message); });
     return () => { active = false; };
@@ -136,7 +124,7 @@ const AdminTransactionDocuments = ({ documentType }) => {
     setError("");
     setMessage("");
     try {
-      const response = await fetch(`${apiUrl}/api/transaction-documents`, {
+      const response = await fetch(apiUrl("/api/transaction-documents"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -162,8 +150,7 @@ const AdminTransactionDocuments = ({ documentType }) => {
           })),
         }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || `Unable to create ${documentType.toLowerCase()}.`);
+      const result = await parseApiResponse(response, `Unable to create ${documentType.toLowerCase()}.`);
       setItems([]);
       setVendor("");
       setVendorInvoiceNumber("");
@@ -184,14 +171,13 @@ const AdminTransactionDocuments = ({ documentType }) => {
     setError("");
     setMessage("");
     try {
-      const response = await fetch(`${apiUrl}/api/transaction-documents/${document._id}/${action}`, {
+      const response = await fetch(apiUrl(`/api/transaction-documents/${document._id}/${action}`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({}),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || "Unable to update this document.");
+      const result = await parseApiResponse(response, "Unable to update this document.");
       const label = action === "convert-to-challan" ? "Challan created" : action === "post" ? "Stock movement posted" : "Invoice created";
       setMessage(`${label}${result.data?.documentNumber ? `: ${result.data.documentNumber}` : ""}.`);
       await loadData();
@@ -206,14 +192,26 @@ const AdminTransactionDocuments = ({ documentType }) => {
   const partyOptions = purchase ? vendors : customers;
 
   return (
-    <div className="mx-auto max-w-[1500px]">
+    <div className="transaction-workspace mx-auto max-w-[1500px]">
       <header className={`flex flex-col justify-between gap-4 rounded-2xl border p-5 shadow-sm sm:flex-row sm:items-center sm:px-6 ${purchase ? "border-sky-200 bg-gradient-to-r from-sky-50 to-white" : "border-emerald-200 bg-gradient-to-r from-emerald-50 to-white"}`}>
         <div>
           <p className={`text-xs font-bold uppercase tracking-wider ${purchase ? "text-sky-700" : "text-emerald-700"}`}>{purchase ? "Purchase module" : "Sales module"} · Transactions</p>
           <h1 className="mt-1 text-3xl font-bold text-slate-900">{title}</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-600">{order ? "Record an order without changing stock. Create its challan when items are ready." : "Create the document, then post stock before invoicing it."}</p>
         </div>
-        <button type="button" onClick={() => loadData().catch((requestError) => setError(requestError.message))} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><RefreshCw className="h-4 w-4" />Refresh</button>
+        <button type="button" onClick={() => {
+          setLoading(true);
+          setError("");
+          loadFormData().then(({ locationData, productData, partyData }) => {
+            setLocations(locationData);
+            setProducts(productData);
+            if (purchase) setVendors(partyData);
+            else setCustomers(partyData);
+            const defaultLocation = locationData.find((entry) => entry.isDefault) || locationData[0];
+            setLocation((current) => current || defaultLocation?._id || "");
+            if (location) return loadData();
+          }).catch((requestError) => setError(requestError.message)).finally(() => setLoading(false));
+        }} disabled={loading} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</button>
       </header>
 
       {(error || message) && <p role="status" className={`mt-5 rounded-lg p-3 text-sm ${error ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>{error || message}</p>}

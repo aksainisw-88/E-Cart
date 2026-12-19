@@ -114,7 +114,7 @@ const AdminTransactionReturns = ({ type }) => {
   const originalRateLabel = isPurchaseReturn ? "Purchase rate" : "Sale rate";
 
   return (
-    <div className="mx-auto max-w-375">
+    <div className="transaction-workspace mx-auto max-w-375">
       <header className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
           <p className="text-sm font-medium text-primary">Transaction management</p>

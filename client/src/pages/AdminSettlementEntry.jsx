@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { apiUrl } from "../utils/api";
+import { apiUrl, parseApiResponse } from "../utils/api";
 
 const localDate = () => {
   const date = new Date();
@@ -32,18 +32,16 @@ const AdminSettlementEntry = ({ documentType }) => {
     const query = new URLSearchParams({ documentType, location });
     if (party === WALK_IN) query.set("walkIn", "1");
     else query.set("party", party);
-    const response = await fetch(`${apiUrl}/api/settlements/invoices?${query}`, { credentials: "include" });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || "Unable to load open invoices.");
+    const response = await fetch(apiUrl(`/api/settlements/invoices?${query}`), { credentials: "include" });
+    const result = await parseApiResponse(response, "Unable to load open invoices.");
     setInvoices(result.data || []);
   }, [documentType, location, party]);
 
   const loadEntries = useCallback(async () => {
     if (!location) return;
     const query = new URLSearchParams({ documentType, location });
-    const response = await fetch(`${apiUrl}/api/settlements?${query}`, { credentials: "include" });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || "Unable to load entries.");
+    const response = await fetch(apiUrl(`/api/settlements?${query}`), { credentials: "include" });
+    const result = await parseApiResponse(response, "Unable to load entries.");
     setEntries(result.data || []);
   }, [documentType, location]);
 
@@ -51,14 +49,12 @@ const AdminSettlementEntry = ({ documentType }) => {
     let active = true;
     const partyUrl = payment ? "/api/vendors" : "/api/customers";
     Promise.all([
-      fetch(`${apiUrl}/api/stores`, { credentials: "include" }).then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.message || "Unable to load store locations.");
+      fetch(apiUrl("/api/stores"), { credentials: "include" }).then(async (response) => {
+        const result = await parseApiResponse(response, "Unable to load store locations.");
         return result.data || [];
       }),
-      fetch(`${apiUrl}${partyUrl}`, { credentials: "include" }).then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.message || `Unable to load ${payment ? "vendors" : "customers"}.`);
+      fetch(apiUrl(partyUrl), { credentials: "include" }).then(async (response) => {
+        const result = await parseApiResponse(response, `Unable to load ${payment ? "vendors" : "customers"}.`);
         return result.data || [];
       }),
     ]).then(([locationData, partyData]) => {
@@ -82,17 +78,15 @@ const AdminSettlementEntry = ({ documentType }) => {
         const query = new URLSearchParams({ documentType, location });
         if (party === WALK_IN) query.set("walkIn", "1");
         else query.set("party", party);
-        return fetch(`${apiUrl}/api/settlements/invoices?${query}`, { credentials: "include" }).then(async (response) => {
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.message || "Unable to load open invoices.");
+        return fetch(apiUrl(`/api/settlements/invoices?${query}`), { credentials: "include" }).then(async (response) => {
+          const result = await parseApiResponse(response, "Unable to load open invoices.");
           return result.data || [];
         });
       })()
       : Promise.resolve([]);
     const entryRequest = location
-      ? fetch(`${apiUrl}/api/settlements?${new URLSearchParams({ documentType, location })}`, { credentials: "include" }).then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.message || "Unable to load entries.");
+      ? fetch(apiUrl(`/api/settlements?${new URLSearchParams({ documentType, location })}`), { credentials: "include" }).then(async (response) => {
+        const result = await parseApiResponse(response, "Unable to load entries.");
         return result.data || [];
       })
       : Promise.resolve([]);
@@ -126,7 +120,7 @@ const AdminSettlementEntry = ({ documentType }) => {
     setError("");
     setMessage("");
     try {
-      const response = await fetch(`${apiUrl}/api/settlements`, {
+      const response = await fetch(apiUrl("/api/settlements"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -141,8 +135,7 @@ const AdminSettlementEntry = ({ documentType }) => {
           allocations: Object.entries(selected).map(([invoice, amount]) => ({ invoice, amount: Number(amount) })),
         }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || `Unable to save ${documentType.toLowerCase()}.`);
+      const result = await parseApiResponse(response, `Unable to save ${documentType.toLowerCase()}.`);
       setMessage(`${documentType} ${result.data.documentNumber} saved for ${currency(result.data.amount)}.`);
       setSelected({});
       setNotes("");
@@ -155,7 +148,7 @@ const AdminSettlementEntry = ({ documentType }) => {
   };
 
   return (
-    <div className="mx-auto max-w-[1500px]">
+    <div className="transaction-workspace mx-auto max-w-[1500px]">
       <header className={`flex flex-col justify-between gap-4 rounded-2xl border p-5 shadow-sm sm:flex-row sm:items-center sm:px-6 ${payment ? "border-sky-200 bg-gradient-to-r from-sky-50 to-white" : "border-emerald-200 bg-gradient-to-r from-emerald-50 to-white"}`}>
         <div><p className={`text-xs font-bold uppercase tracking-wider ${payment ? "text-sky-700" : "text-emerald-700"}`}>{payment ? "Purchase module" : "Sales module"} · Settlements</p><h1 className="mt-1 text-3xl font-bold text-slate-900">{documentType}</h1><p className="mt-2 max-w-2xl text-sm text-slate-600">Allocate one entry across one or more open invoices and update their outstanding balances.</p></div>
         <button type="button" onClick={() => Promise.all([loadInvoices(), loadEntries()]).catch((requestError) => setError(requestError.message))} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><RefreshCw className="h-4 w-4" />Refresh</button>
