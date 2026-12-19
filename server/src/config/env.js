@@ -1,5 +1,9 @@
 const { z } = require("zod");
 
+const inferDirectTenantDatabases = !process.env.MONGO_URI
+  && !process.env.TENANT_MONGO_URI
+  && Boolean(process.env.SUPER_ADMIN_MONGO_URI && process.env.CUSTOMER_DATABASE_ENCRYPTION_KEY);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(5000),
@@ -10,7 +14,9 @@ const envSchema = z.object({
   MONGO_URI: z.string().optional(),
   SUPER_ADMIN_MONGO_URI: z.string().optional(),
   TENANT_MONGO_URI: z.string().optional(),
-  DIRECT_TENANT_DATABASES: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  DIRECT_TENANT_DATABASES: z.enum(["true", "false"])
+    .default(inferDirectTenantDatabases ? "true" : "false")
+    .transform((value) => value === "true"),
   CUSTOMER_DATABASE_ENCRYPTION_KEY: z.string().min(32).optional(),
   JWT_SECRET: z.string().min(16).default("development-secret-change-me"),
   JWT_EXPIRES_IN: z.string().default("7d"),
