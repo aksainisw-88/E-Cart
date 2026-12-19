@@ -35,7 +35,7 @@ const databaseSetupSchema = z.object({
   databaseName: z.string("Enter the MongoDB database name.")
     .trim()
     .min(1, "Enter the MongoDB database name.")
-    .regex(/^[a-zA-Z0-9 _-]{1,63}$/, "Use a database name containing only letters, numbers, spaces, underscores, or hyphens (maximum 63 characters).")
+    .regex(/^[a-zA-Z0-9_-]{1,63}$/, "Spaces are not supported in database names. Use letters, numbers, underscores, or hyphens (maximum 63 characters).")
     .max(63, "The MongoDB database name must be 63 characters or fewer."),
 });
 const databaseSetupInProgress = new Set();

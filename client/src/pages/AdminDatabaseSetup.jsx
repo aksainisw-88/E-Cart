@@ -87,8 +87,10 @@ const AdminDatabaseSetup = () => {
                 <input required type="password" autoComplete="new-password" maxLength={256} value={form.password} onChange={update("password")} className={inputClass} />
               </label>
               <label className="text-sm font-medium text-slate-700 sm:col-span-2">Database name
-                <input required pattern="[a-zA-Z0-9 _-]{1,63}" maxLength={63} value={form.databaseName} onChange={update("databaseName")} className={inputClass} placeholder="my_store" />
-                <span className="mt-1 block text-xs font-normal text-slate-500">Use a new, empty database with read/write and collection/index permissions. Spaces are allowed.</span>
+                <input required pattern="[a-zA-Z0-9_-]{1,63}" title="Use letters, numbers, underscores, or hyphens; spaces are not supported." maxLength={63} value={form.databaseName} onChange={update("databaseName")} className={inputClass} placeholder="my_store" />
+                {form.databaseName.includes(" ")
+                  ? <span role="alert" className="mt-1 block text-xs font-normal text-red-600">Spaces are not supported in database names. Use an underscore or hyphen instead.</span>
+                  : <span className="mt-1 block text-xs font-normal text-slate-500">Use a new, empty database name with letters, numbers, underscores, or hyphens, plus read/write and collection/index permissions.</span>}
               </label>
             </div>
             <div className="rounded-xl bg-slate-50 p-4 text-xs leading-5 text-slate-600">Your credentials are sent only to this API, encrypted before they are saved, and never returned to the browser. Atlas must allow this API's network access.</div>

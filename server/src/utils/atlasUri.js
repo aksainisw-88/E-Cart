@@ -18,6 +18,9 @@ const parseAtlasUri = (uri) => {
   } catch {
     throw new Error("Enter a valid MongoDB Atlas database name.");
   }
+  if (!/^[a-zA-Z0-9_-]{1,63}$/.test(databaseName)) {
+    throw new Error("Spaces are not supported in database names. Use letters, numbers, underscores, or hyphens.");
+  }
   const allowedOptions = new Set(["retrywrites", "w", "appname", "authsource"]);
   const optionsAllowed = [...parsed.searchParams.keys()].every((key) => allowedOptions.has(key.toLowerCase()));
   const safeWriteConcern = [...parsed.searchParams.entries()].every(([key, value]) => {
@@ -33,7 +36,6 @@ const parseAtlasUri = (uri) => {
     || !parsed.password
     || parsed.hash
     || databaseName.trim() !== databaseName
-    || !/^[a-zA-Z0-9 _-]{1,63}$/.test(databaseName)
     || ["admin", "local", "config"].includes(databaseName.toLowerCase())
     || !optionsAllowed
     || !safeWriteConcern
