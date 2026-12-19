@@ -37,6 +37,16 @@ export const clearStoredTenantSelection = () => {
   window.localStorage.removeItem("eCartTenantId");
 };
 
+export const hasExplicitTenantSelection = () => {
+  const searchParams = new URLSearchParams(window.location.search);
+  return Boolean(
+    searchParams.has("store")
+    || searchParams.has("tenant")
+    || routeTenantSlug()
+    || import.meta.env.VITE_TENANT_ID,
+  );
+};
+
 export const getTenantSlug = () => {
   const searchParams = new URLSearchParams(window.location.search);
   const queryTenantId = searchParams.get("tenant")?.trim().toLowerCase();

@@ -5,6 +5,7 @@ const { z } = require("zod");
 const PendingTenantRegistration = require("../models/PendingTenantRegistration");
 const StoreSettings = require("../models/StoreSettings");
 const User = require("../models/User");
+const { ensureDefaultLocation } = require("../utils/defaultStoreLocation");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { requireSuperAdminDatabase } = require("../config/superAdminDatabase");
 const {
@@ -12,6 +13,7 @@ const {
   closeTenantDatabaseConnection,
   getCurrentTenant,
   getCurrentTenantId,
+  runWithTenant,
 } = require("../utils/tenantDatabase");
 const { buildTenantAtlasUri, encryptTenantUri } = require("../utils/tenantDatabaseConfig");
 const { getClientCredential } = require("../utils/clientCredentials");
@@ -186,6 +188,7 @@ router.post("/", async (request, response, next) => {
     await registration.save();
     cacheTenantDatabaseConnection(tenantId, targetConnection);
     targetConnection = null;
+    await runWithTenant(registration, ensureDefaultLocation);
 
     return response.status(201).json({
       success: true,

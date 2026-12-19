@@ -16,13 +16,16 @@ const TenantSignupOtp = require("../models/TenantSignupOtp");
 const PendingTenantRegistration = require("../models/PendingTenantRegistration");
 const PasswordReset = require("../models/PasswordReset");
 const Subscription = require("../models/Subscription");
+const StoreLocation = require("../models/StoreLocation");
 const StoreSettings = require("../models/StoreSettings");
 const Tenant = require("../models/Tenant");
 const Lead = require("../models/Lead");
+const TransactionSeries = require("../models/TransactionSeries");
 const { getActiveMongoUri, switchCustomerDatabase } = require("../config/database");
 const { clearUri, getSavedUri, saveUri } = require("../utils/customerDatabaseConfig");
 const { parseAtlasUri } = require("../utils/atlasUri");
 const { today } = require("../utils/subscription");
+const { ensureDefaultLocation } = require("../utils/defaultStoreLocation");
 const { requireAuth } = require("../middleware/auth");
 const { getSubscriptionForUser } = require("../utils/subscription");
 const { assertTenantDatabaseEmpty, getCurrentTenant, getCurrentTenantId, runWithTenant } = require("../utils/tenantDatabase");
@@ -627,7 +630,11 @@ router.post("/admin-store-setup", requireAuth, parseSignupLogo, async (request, 
       }
       await lead.save();
     }
-    return response.status(201).json({ success: true, data: storeProfile, message: "Store setup complete. Continue to database setup." });
+    return response.status(201).json({
+      success: true,
+      data: { ...storeProfile, slug: registration.slug },
+      message: "Store setup complete. Continue to database setup.",
+    });
   } catch (error) {
     removeSignupLogo(request.file);
     return next(error);
@@ -640,6 +647,8 @@ router.post("/register/admin", async (request, response, next) => {
   let previousSavedUri;
   let user;
   let storeSettingsCreated = false;
+  let defaultLocation;
+  let defaultLocationCreated = false;
   let credentialCreated = false;
   let databaseSwitched = false;
   let subscriptionClaimed = false;
@@ -819,6 +828,10 @@ router.post("/register/admin", async (request, response, next) => {
       theme: data.theme,
     });
     storeSettingsCreated = true;
+    const existingDefaultLocation = await StoreLocation.exists({ isDefault: true });
+    await ensureDefaultLocation();
+    defaultLocation = await StoreLocation.findOne({ isDefault: true }).select("_id").lean();
+    defaultLocationCreated = !existingDefaultLocation;
     await createClientCredential(email, password, env, getCurrentTenantId());
     credentialCreated = true;
     await challenge.deleteOne();
@@ -829,6 +842,10 @@ router.post("/register/admin", async (request, response, next) => {
     if (credentialCreated) cleanup.push(deleteClientCredential(user.email, env, getCurrentTenantId()));
     if (user) cleanup.push(User.deleteOne({ _id: user._id }));
     if (storeSettingsCreated) cleanup.push(StoreSettings.deleteOne({ key: "default" }));
+    if (defaultLocationCreated && defaultLocation) {
+      cleanup.push(StoreLocation.deleteOne({ _id: defaultLocation._id }));
+      cleanup.push(TransactionSeries.deleteMany({ location: defaultLocation._id }));
+    }
     if (cleanup.length) await Promise.all(cleanup);
     if (databaseSwitched) {
       if (previousSavedUri) await saveUri(previousSavedUri, env.CUSTOMER_DATABASE_ENCRYPTION_KEY);

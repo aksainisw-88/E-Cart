@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, ImagePlus, Store } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { apiUrl } from "../utils/api";
+import { selectTenantSlug } from "../utils/tenant";
 
 const inputClass = "mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm outline-none focus:border-primary";
 
@@ -68,6 +69,7 @@ const AdminStoreSetup = () => {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Unable to save store details.");
+      if (result.data?.slug) selectTenantSlug(result.data.slug);
       navigate("/admin/database-setup", { replace: true });
     } catch (requestError) {
       setError(requestError instanceof TypeError ? "Unable to reach the server. Please try again." : requestError.message);

@@ -2,10 +2,10 @@ const express = require("express");
 const { z } = require("zod");
 const Order = require("../models/Order");
 const StoreLocation = require("../models/StoreLocation");
-const StoreSettings = require("../models/StoreSettings");
 const User = require("../models/User");
 const { requireAuth, requireRole, requireAnyMenuPermission, requireOptionalAuth } = require("../middleware/auth");
 const { ensureTransactionSeriesForLocation } = require("../utils/transactionSeries");
+const { ensureDefaultLocation } = require("../utils/defaultStoreLocation");
 
 const router = express.Router();
 const accessRequestSchema = z.object({ locationId: z.string().regex(/^[a-f\d]{24}$/i) });
@@ -20,26 +20,6 @@ const storeSchema = z.object({
   active: z.boolean().default(true),
 });
 const adminOnly = [requireAuth, requireRole("admin"), requireAnyMenuPermission("/admin/stores")];
-
-const ensureDefaultLocation = async () => {
-  const existing = await StoreLocation.findOne({ isDefault: true }).lean();
-  if (existing) return existing;
-  const settings = await StoreSettings.findOne({ key: "default" }).lean();
-  const values = {
-    isDefault: true,
-    name: settings?.name || "My Medical Store",
-    description: settings?.tagline || "",
-    phone: settings?.phone || "",
-    email: settings?.email || "",
-    address: settings?.address || "New Delhi, India",
-    city: settings?.city || "New Delhi",
-    pincode: settings?.deliveryPincode || "",
-    active: true,
-  };
-  const location = await StoreLocation.findOneAndUpdate({ isDefault: true }, { $setOnInsert: values }, { new: true, upsert: true, setDefaultsOnInsert: true }).lean();
-  await ensureTransactionSeriesForLocation(location);
-  return location;
-};
 
 router.get("/", requireOptionalAuth, async (request, response, next) => {
   try {

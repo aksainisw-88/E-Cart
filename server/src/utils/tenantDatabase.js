@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const Tenant = require("../models/Tenant");
 const PendingTenantRegistration = require("../models/PendingTenantRegistration");
 const { ensurePurchaseDetailIndexes } = require("./purchaseDetailIndexes");
+const { ensureSalesLedgerCollections } = require("./ledgerCollections");
 
 const tenantContext = new AsyncLocalStorage();
 let tenantRootConnection;
@@ -111,6 +112,7 @@ const runWithTenant = async (tenant, callback) => {
       const models = modelNames.map((name) => getTenantModelForConnection(connection, name));
       await Promise.all(models.map((model) => model.init()));
       if (connection.models.PurchaseDtl) await connection.models.PurchaseDtl.createIndexes();
+      await ensureSalesLedgerCollections(connection);
     });
     initializedDatabases.set(tenant.tenantId, initialization);
     initialization.catch(() => initializedDatabases.delete(tenant.tenantId));
@@ -212,6 +214,7 @@ const isPublicCustomerTenantRequest = (request) => {
     || /^\/api\/auth\/(?:admin-signup-otp|register\/admin-account)$/.test(path)
     || /^\/api\/auth\/(?:login(?:\/customer)?|register|signup-otp|forgot-password)$/.test(path);
 };
+const isPublicCatalogRequest = (request) => /^\/api\/catalog(?:\/|$)/.test(request.originalUrl.split("?")[0]);
 
 const tenantDatabaseMiddleware = (request, response, next) => {
   const token = request.cookies?.accessToken;
@@ -230,7 +233,9 @@ const tenantDatabaseMiddleware = (request, response, next) => {
   ].filter(Boolean);
   const requestedIdentifiers = selectedIdentifiers.length
     ? selectedIdentifiers
-    : isPublicCustomerTenantRequest(request) ? [] : [tokenTenantId].filter(Boolean);
+    : isPublicCatalogRequest(request) && tokenTenantId
+      ? [tokenTenantId]
+      : isPublicCustomerTenantRequest(request) ? [] : [tokenTenantId].filter(Boolean);
   if (!requestedIdentifiers.length) {
     const sharedTenantMode = tenantRootConnection?.readyState === 1
       || request.app.locals.env.DIRECT_TENANT_DATABASES;

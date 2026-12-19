@@ -5,6 +5,7 @@ const PurchaseDtl = require("../models/PurchaseDtl");
 const PurchaseTrn = require("../models/PurchaseTrn");
 const SalesDtl = require("../models/SalesDtl");
 const SalesTrn = require("../models/SalesTrn");
+const { ensureSalesLedgerCollections } = require("./ledgerCollections");
 const { purchaseDetailFields, salesDetailFields } = require("./transactionLedger");
 
 test("purchase and sales documents use separate header and detail collections", () => {
@@ -62,4 +63,30 @@ test("sales detail mapping supports free-only invoice lines", async () => {
   assert.equal(detail.salesTrn.toString(), salesTrn.toString());
   assert.equal(detail.quantity, 0);
   assert.equal(detail.freeQuantity, 2);
+});
+
+test("signup collection initialization creates empty sales ledger collections", async () => {
+  const createdCollections = [];
+  const indexedCollections = [];
+  const connection = {
+    models: {},
+    model: (...args) => {
+      const [name, schema, collectionName] = args;
+      assert.equal(typeof name, "string");
+      assert.ok(schema);
+      return {
+        collection: { collectionName },
+        createIndexes: async () => indexedCollections.push(collectionName),
+      };
+    },
+    db: {
+      listCollections: () => ({ toArray: async () => [] }),
+      createCollection: async (name) => createdCollections.push(name),
+    },
+  };
+
+  await ensureSalesLedgerCollections(connection);
+
+  assert.deepEqual(createdCollections, ["Sales_Trn", "Sales_Dtl"]);
+  assert.deepEqual(indexedCollections, ["Sales_Trn", "Sales_Dtl"]);
 });
