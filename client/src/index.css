@@ -113,6 +113,20 @@ textarea:focus {
   background-image: none;
 }
 
+.admin-dark .admin-sidebar {
+  background-color: #102f52;
+  border-color: #24476b;
+}
+
+.admin-dark .admin-topbar {
+  background-color: #12365d;
+  border-color: #24476b;
+}
+
+.admin-dark main {
+  background-color: #0f172a;
+}
+
 .admin-dark .bg-white,
 .admin-dark .bg-slate-50,
 .admin-dark .bg-gray-50 {

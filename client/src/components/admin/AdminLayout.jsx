@@ -194,11 +194,11 @@ const AdminLayout = () => {
       const active = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`) || childActive;
       return (
         <div key={item.to}>
-          <button type="button" aria-expanded={expandedMenu === item.to} onClick={() => setExpandedMenu((current) => current === item.to ? "" : item.to)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${active ? "bg-primary/5 text-primary" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}>
+          <button type="button" aria-expanded={expandedMenu === item.to} onClick={() => setExpandedMenu((current) => current === item.to ? "" : item.to)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${active ? "bg-sky-400/15 text-sky-200" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}>
             <Icon className="h-[18px] w-[18px] shrink-0" /><span className="min-w-0 flex-1 truncate">{item.label}</span>
             <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform ${expandedMenu === item.to ? "rotate-180" : ""}`} />
           </button>
-          {expandedMenu === item.to && <div className="ml-5 mt-1 space-y-1 border-l border-slate-200 pl-3">{item.children.filter(hasMenuAccess).map((child) => <NavLink key={child.to} to={child.to} end onClick={() => setSidebarOpen(false)} className={({ isActive }) => `block rounded-lg px-3 py-2 text-xs font-medium transition ${isActive ? "bg-primary text-white" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}>{child.label}</NavLink>)}</div>}
+          {expandedMenu === item.to && <div className="ml-5 mt-1 space-y-1 border-l border-white/15 pl-3">{item.children.filter(hasMenuAccess).map((child) => <NavLink key={child.to} to={child.to} end onClick={() => setSidebarOpen(false)} className={({ isActive }) => `block rounded-lg px-3 py-2 text-xs font-medium transition ${isActive ? "bg-sky-500 text-white" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}>{child.label}</NavLink>)}</div>}
         </div>
       );
     }
@@ -212,8 +212,8 @@ const AdminLayout = () => {
         className={({ isActive }) =>
           `group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
             isActive
-              ? "bg-primary text-white shadow-sm shadow-primary/20"
-              : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+              ? "bg-sky-500 text-white shadow-sm shadow-sky-950/30"
+              : "text-slate-300 hover:bg-white/10 hover:text-white"
           }`
         }
       >
@@ -233,7 +233,7 @@ const AdminLayout = () => {
   };
 
   return (
-    <div className={`admin-shell min-h-screen bg-[#f3f6f4] text-slate-900 ${darkMode ? "admin-dark" : ""}`}>
+    <div className={`admin-shell min-h-screen bg-[#f3f6f9] text-slate-900 ${darkMode ? "admin-dark" : ""}`}>
       {newOrderNotification && (
         <div role="status" aria-live="polite" className="fixed right-4 top-24 z-60 w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-emerald-200 bg-white p-4 shadow-xl">
           <div className="flex items-start gap-3">
@@ -257,21 +257,21 @@ const AdminLayout = () => {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white shadow-[8px_0_24px_rgba(15,23,42,0.03)] transition-transform lg:translate-x-0 ${
+        className={`admin-sidebar fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-[#24476b] bg-[#102f52] text-white shadow-[8px_0_24px_rgba(15,23,42,0.12)] transition-transform lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="admin-brand-header flex h-20 items-center justify-between border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-white px-5">
+        <div className="admin-brand-header flex h-20 items-center justify-between border-b border-[#24476b] bg-[#102f52] px-5">
           <NavLink to="/admin" className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary to-primary-dark text-xl font-bold text-white shadow-md shadow-primary/20">
+            <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 text-xl font-bold text-white shadow-md shadow-blue-950/30">
               {!isStoreSetup && store.logoUrl ? <img src={store.logoUrl} alt="" className="h-full w-full object-contain" /> : <Store className="h-5 w-5" />}
             </span>
             <span>
-              <strong className="block max-w-[150px] truncate text-sm text-slate-900">{isStoreSetup ? "E-Cart" : store.name}</strong>
-              <small className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Admin console</small>
+              <strong className="block max-w-[150px] truncate text-sm text-white">{isStoreSetup ? "E-Cart" : store.name}</strong>
+              <small className="text-[11px] font-medium uppercase tracking-wider text-sky-200/70">Admin console</small>
             </span>
           </NavLink>
-          <button type="button" onClick={() => setSidebarOpen(false)} className="text-slate-400 lg:hidden" aria-label="Close sidebar">
+          <button type="button" onClick={() => setSidebarOpen(false)} className="text-slate-300 lg:hidden" aria-label="Close sidebar">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -280,23 +280,23 @@ const AdminLayout = () => {
           <div className="space-y-6">
             {visibleNavigationSections.map((section) => (
               <section key={section.id} aria-label={section.label}>
-                <p className="px-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">{section.label}</p>
+                <p className="px-3 text-[11px] font-bold uppercase tracking-widest text-sky-200/60">{section.label}</p>
                 <nav aria-label={section.label} className="mt-2 space-y-1">{section.items.map(renderNavItem)}</nav>
               </section>
             ))}
           </div>
-          <p className="mt-8 px-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Configuration</p>
+          <p className="mt-8 px-3 text-[11px] font-bold uppercase tracking-widest text-sky-200/60">Configuration</p>
           <nav className="mt-3 space-y-1">{visibleSecondaryNavigation.map(renderNavItem)}</nav>
         </div>
 
-        <div className="border-t border-slate-100 p-4">
-          <div className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-teal-100 text-sm font-bold text-primary">{initials}</div>
+        <div className="border-t border-white/10 p-4">
+          <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-sky-400/20 text-sm font-bold text-sky-100">{initials}</div>
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{adminUser.name}</p>
-              <p className="text-xs capitalize text-slate-500">{adminUser.role}</p>
+              <p className="text-xs capitalize text-slate-300">{adminUser.role}</p>
             </div>
-            <button type="button" onClick={logout} aria-label="Sign out" className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500">
+            <button type="button" onClick={logout} aria-label="Sign out" className="ml-auto rounded-lg p-1.5 text-slate-300 hover:bg-red-500/15 hover:text-red-300">
               <LogOut className="h-4 w-4" />
             </button>
           </div>
@@ -304,14 +304,14 @@ const AdminLayout = () => {
       </aside>
 
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-20 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-md sm:px-8">
+        <header className="admin-topbar sticky top-0 z-20 flex h-20 items-center justify-between border-b border-[#24476b] bg-[#12365d] px-4 text-white shadow-sm shadow-slate-950/10 sm:px-8">
           <div className="flex items-center gap-4">
-            <button type="button" onClick={() => setSidebarOpen(true)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden" aria-label="Open navigation">
+            <button type="button" onClick={() => setSidebarOpen(true)} className="rounded-lg p-2 text-white/80 hover:bg-white/10 lg:hidden" aria-label="Open navigation">
               <Menu className="h-5 w-5" />
             </button>
             <div className="relative hidden md:block md:w-80" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false); }}>
-              <div className={`flex items-center gap-2 rounded-xl border bg-slate-50 px-3 py-2.5 transition ${searchOpen ? "border-primary ring-2 ring-primary/10" : "border-slate-200"}`}>
-                <Search className="h-4 w-4 shrink-0 text-slate-400" />
+              <div className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 transition ${searchOpen ? "border-sky-300 bg-white/15 ring-2 ring-sky-300/20" : "border-white/15 bg-white/10"}`}>
+                <Search className="h-4 w-4 shrink-0 text-white/60" />
                 <input
                   ref={adminSearchRef}
                   aria-label="Jump to an admin section"
@@ -325,10 +325,10 @@ const AdminLayout = () => {
                       setSearchOpen(false);
                     }
                   }}
-                  className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+                  className="w-full bg-transparent text-sm text-white outline-none placeholder:text-white/50"
                   placeholder="Find an admin page..."
                 />
-                <kbd className="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-400">Ctrl/⌘ K</kbd>
+                <kbd className="shrink-0 rounded border border-white/20 bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/60">Ctrl/⌘ K</kbd>
               </div>
               {searchOpen && adminSearch.trim() && <div role="group" className="absolute left-0 right-0 top-[calc(100%+8px)] z-50 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl" aria-label="Admin page search results">
                 {searchResults.length ? searchResults.map((item) => {
@@ -342,14 +342,18 @@ const AdminLayout = () => {
               </div>}
             </div>
           </div>
+          <div className="hidden min-w-0 flex-1 px-6 lg:block">
+            <p className="truncate text-sm font-semibold">{currentMenu?.label || "Admin overview"}</p>
+            <p className="mt-0.5 text-[11px] text-sky-100/65">E-Cart management</p>
+          </div>
           <div className="relative flex items-center gap-2 sm:gap-4">
             <InstallAppButton />
-            <button type="button" onClick={toggleDarkMode} aria-label={darkMode ? "Enable light mode" : "Enable dark mode"} className="rounded-xl p-2 text-slate-500 hover:bg-slate-100">
+            <button type="button" onClick={toggleDarkMode} aria-label={darkMode ? "Enable light mode" : "Enable dark mode"} className="rounded-xl p-2 text-white/80 hover:bg-white/10 hover:text-white">
               {darkMode ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
             </button>
-            <button type="button" aria-label="Notifications" onClick={() => setNotificationsOpen((open) => !open)} className="relative rounded-xl p-2 text-slate-500 hover:bg-slate-100">
+            <button type="button" aria-label="Notifications" onClick={() => setNotificationsOpen((open) => !open)} className="relative rounded-xl p-2 text-white/80 hover:bg-white/10 hover:text-white">
               <Bell className="h-5 w-5" />
-              {notifications.length > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" />}
+              {notifications.length > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-400 ring-2 ring-[#12365d]" />}
             </button>
             {notificationsOpen && (
               <div className="absolute right-0 top-12 z-50 w-80 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
@@ -368,17 +372,17 @@ const AdminLayout = () => {
                 </div>
               </div>
             )}
-            <div className="hidden h-7 w-px bg-slate-200 sm:block" />
-            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1 pr-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">{initials}</div>
+            <div className="hidden h-7 w-px bg-white/20 sm:block" />
+            <div className="flex items-center gap-2 rounded-full border border-white/15 bg-white/10 py-1 pl-1 pr-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-sky-400 text-sm font-bold text-[#102f52]">{initials}</div>
               <div className="hidden text-left sm:block">
                 <p className="text-sm font-semibold">{adminUser.name}</p>
-                <p className="text-xs capitalize text-slate-500">{adminUser.role}</p>
+                <p className="text-xs capitalize text-sky-100/65">{adminUser.role}</p>
               </div>
             </div>
           </div>
         </header>
-        <main className="p-4 sm:p-8">
+        <main className="min-h-[calc(100vh-5rem)] bg-[#f3f6f9] p-4 sm:p-8">
           {canAccessCurrentRoute ? <Outlet /> : (
             <div className="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-8 text-center">
               <h1 className="text-xl font-bold text-slate-900">Access restricted</h1>
