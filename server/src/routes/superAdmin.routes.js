@@ -467,7 +467,12 @@ router.post("/requests/:id/approve", async (request, response, next) => {
       history: [{ date: currentDate, amount: paidNow, type: "Initial license", status: paymentStatus }],
     });
     subscriptionCreated = true;
-    const tenant = await createTenantForSubscription(subscription, request.app.locals.env.TENANT_MONGO_URI, purchaseRequest.tenantId);
+    const tenant = await createTenantForSubscription(
+      subscription,
+      Boolean(request.app.locals.env.TENANT_MONGO_URI || request.app.locals.env.DIRECT_TENANT_DATABASES),
+      purchaseRequest.tenantId,
+      request.app.locals.env.DIRECT_TENANT_DATABASES,
+    );
 
     await SubscriptionRequest.updateOne(
       { _id: purchaseRequest._id, status: "Processing" },
@@ -542,7 +547,12 @@ router.post("/subscriptions", async (request, response, next) => {
       paymentStatus,
       history: [{ date: currentDate, amount: data.paid, type: "Initial license", status: paymentStatus }],
     });
-    const tenant = await createTenantForSubscription(subscription, request.app.locals.env.TENANT_MONGO_URI);
+    const tenant = await createTenantForSubscription(
+      subscription,
+      Boolean(request.app.locals.env.TENANT_MONGO_URI || request.app.locals.env.DIRECT_TENANT_DATABASES),
+      "",
+      request.app.locals.env.DIRECT_TENANT_DATABASES,
+    );
     return response.status(201).json({
       success: true,
       data: { ...publicSubscription(subscription), tenantId: tenant?.tenantId || "", licenseKey: credentials.licenseKey },

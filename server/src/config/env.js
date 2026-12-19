@@ -10,6 +10,7 @@ const envSchema = z.object({
   MONGO_URI: z.string().optional(),
   SUPER_ADMIN_MONGO_URI: z.string().optional(),
   TENANT_MONGO_URI: z.string().optional(),
+  DIRECT_TENANT_DATABASES: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   CUSTOMER_DATABASE_ENCRYPTION_KEY: z.string().min(32).optional(),
   JWT_SECRET: z.string().min(16).default("development-secret-change-me"),
   JWT_EXPIRES_IN: z.string().default("7d"),

@@ -139,6 +139,7 @@ const removeSignupLogo = (file) => {
     if (error) console.error("Unable to remove the failed signup logo upload:", error);
   });
 };
+const tenantSignupEnabled = (env) => Boolean(env.TENANT_MONGO_URI || env.DIRECT_TENANT_DATABASES);
 const parseSignupLogo = (request, response, next) => signupLogoUpload.single("logo")(request, response, (error) => {
   if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
     error.statusCode = 400;
@@ -195,6 +196,25 @@ const setAuthCookie = (response, user, env) => {
   });
 };
 
+const getPendingRegistrationWithUserId = async (tenant, userId) => {
+  if (tenant.adminUserId) return tenant;
+  const registration = await PendingTenantRegistration.findOneAndUpdate(
+    {
+      tenantId: tenant.tenantId,
+      adminEmail: tenant.adminEmail,
+      status: "Pending",
+      $or: [{ adminUserId: null }, { adminUserId: { $exists: false } }],
+    },
+    { $set: { adminUserId: userId } },
+    { new: true },
+  );
+  return registration || PendingTenantRegistration.findOne({
+    tenantId: tenant.tenantId,
+    adminEmail: tenant.adminEmail,
+    status: "Pending",
+  });
+};
+
 const parseBody = (schema, request, response) => {
   const result = schema.safeParse(request.body);
   if (!result.success) {
@@ -214,9 +234,36 @@ const createLoginHandler = (allowedRoles) => async (request, response, next) => 
     const data = parseBody(credentialsSchema, request, response);
     if (!data) return;
 
+    const isStaffLogin = allowedRoles?.some((role) => ["admin", "manager", "user"].includes(role));
+    const tenant = getCurrentTenant();
+    if (isStaffLogin && tenant?.status === "Pending" && !tenant.databaseConfig?.encryptedUri) {
+      const email = data.email.toLowerCase();
+      const credential = tenant.adminEmail === email
+        ? await getClientCredential(email, request.app.locals.env, tenant.tenantId)
+        : null;
+      const validPassword = credential
+        && await bcrypt.compare(data.password, credential.passwordHash);
+      if (!validPassword) {
+        return response.status(401).json({ success: false, message: "Invalid email or password." });
+      }
+      const registration = await getPendingRegistrationWithUserId(tenant, new mongoose.Types.ObjectId());
+      if (!registration?.adminUserId) {
+        return response.status(401).json({ success: false, message: "This signup could not be restored. Please restart signup." });
+      }
+      const pendingUser = {
+        _id: registration.adminUserId,
+        name: registration.adminName,
+        email: registration.adminEmail,
+        phone: registration.ownerPhone,
+        role: "admin",
+        status: "Pending",
+      };
+      setAuthCookie(response, pendingUser, request.app.locals.env);
+      return response.json({ success: true, user: { ...publicUser(pendingUser), subscription: null } });
+    }
+
     authStage = "looking up account";
     const user = await User.findOne({ email: data.email.toLowerCase() }).select("+password");
-    const isStaffLogin = allowedRoles?.some((role) => ["admin", "manager", "user"].includes(role));
     const clientCredential = isStaffLogin
       ? await getClientCredential(data.email, request.app.locals.env, getCurrentTenantId())
       : null;
@@ -296,7 +343,7 @@ router.post("/admin-signup-otp", async (request, response, next) => {
     if (!data) return;
     const email = data.email.toLowerCase();
     const tenant = getCurrentTenant();
-    const sharedSignup = !tenant && request.app.locals.env.TENANT_MONGO_URI;
+    const sharedSignup = !tenant && tenantSignupEnabled(request.app.locals.env);
     if (data.invitationToken && !sharedSignup) {
       return response.status(403).json({ success: false, message: "This invitation can only be used for shared-platform signup." });
     }
@@ -319,7 +366,11 @@ router.post("/admin-signup-otp", async (request, response, next) => {
         return response.status(403).json({ success: false, message: "This license was issued to a different admin email." });
       }
     } else if (sharedSignup) {
-      if (await PendingTenantRegistration.exists({ adminEmail: email }) || await Tenant.exists({ adminEmail: email }) || await Subscription.exists({ email })) {
+      const existingRegistration = await PendingTenantRegistration.findOne({ adminEmail: email, status: "Pending" });
+      const canRestartIncompleteSignup = existingRegistration
+        && !existingRegistration.adminUserId
+        && !existingRegistration.databaseConfig?.encryptedUri;
+      if ((!canRestartIncompleteSignup && existingRegistration) || await Tenant.exists({ adminEmail: email }) || await Subscription.exists({ email })) {
         return response.status(409).json({ success: false, message: "An account or registration with this email already exists." });
       }
     } else if (!await ensureNewStoreCanRegister()) {
@@ -352,7 +403,11 @@ router.post("/admin-signup-otp", async (request, response, next) => {
 });
 
 router.get("/onboarding-config", (request, response) => {
-  response.json({ success: true, sharedPlatform: Boolean(request.app.locals.env.TENANT_MONGO_URI) });
+  response.json({
+    success: true,
+    sharedPlatform: tenantSignupEnabled(request.app.locals.env),
+    directTenantDatabases: request.app.locals.env.DIRECT_TENANT_DATABASES,
+  });
 });
 
 router.post("/register/admin-account", async (request, response, next) => {
@@ -362,7 +417,7 @@ router.post("/register/admin-account", async (request, response, next) => {
   let credentialCreated = false;
   let authCookieSet = false;
   try {
-    if (!request.app.locals.env.TENANT_MONGO_URI) {
+    if (!tenantSignupEnabled(request.app.locals.env)) {
       return response.status(404).json({ success: false, message: "The staged signup workflow is not enabled on this API." });
     }
     if (TenantSignupOtp.db.readyState !== 1) {
@@ -387,7 +442,11 @@ router.post("/register/admin-account", async (request, response, next) => {
         return response.status(403).json({ success: false, message: "This signup invitation is invalid, expired, or for a different email address." });
       }
     }
-    if (await PendingTenantRegistration.exists({ adminEmail: email })
+    const previousRegistration = await PendingTenantRegistration.findOne({ adminEmail: email, status: "Pending" });
+    const canRestartIncompleteSignup = previousRegistration
+      && !previousRegistration.adminUserId
+      && !previousRegistration.databaseConfig?.encryptedUri;
+    if ((!canRestartIncompleteSignup && previousRegistration)
       || await Tenant.exists({ adminEmail: email })
       || await Subscription.exists({ email })) {
       return response.status(409).json({ success: false, message: "An account or registration with this email already exists." });
@@ -408,24 +467,52 @@ router.post("/register/admin-account", async (request, response, next) => {
       return response.status(400).json({ success: false, message: "The verification code is incorrect." });
     }
 
-    const tenantId = crypto.randomBytes(12).toString("hex");
-    const databaseName = `ecart_${tenantId}`;
-    await assertTenantDatabaseEmpty(databaseName);
-    registration = await PendingTenantRegistration.create({
-      tenantId,
-      leadId: invitation?._id.toString() || "",
-      databaseName,
-      businessName: `${data.name}'s Store`,
-      adminName: data.name,
-      adminEmail: email,
-      ownerPhone: data.phone,
-      phone: data.phone,
-    });
-    const password = await bcrypt.hash(data.password, 12);
+    const tenantId = previousRegistration?.tenantId || crypto.randomBytes(12).toString("hex");
+    const databaseName = previousRegistration?.databaseName || `ecart_${tenantId}`;
+    if (request.app.locals.env.TENANT_MONGO_URI && !previousRegistration) await assertTenantDatabaseEmpty(databaseName);
+    if (previousRegistration) {
+      registration = previousRegistration;
+      registration.leadId = invitation?._id.toString() || registration.leadId;
+      registration.slug = undefined;
+      registration.businessName = `${data.name}'s Store`;
+      registration.businessType = "";
+      registration.adminName = data.name;
+      registration.adminEmail = email;
+      registration.adminUserId = new mongoose.Types.ObjectId();
+      registration.storeProfile = null;
+      registration.databaseConfig = null;
+      registration.ownerPhone = data.phone;
+      registration.phone = data.phone;
+      registration.storeEmail = "";
+      registration.address = "";
+      registration.city = "";
+      registration.storeLogo = "";
+      registration.theme = "teal";
+      await registration.save();
+    } else {
+      registration = await PendingTenantRegistration.create({
+        tenantId,
+        leadId: invitation?._id.toString() || "",
+        databaseName,
+        businessName: `${data.name}'s Store`,
+        adminName: data.name,
+        adminEmail: email,
+        adminUserId: new mongoose.Types.ObjectId(),
+        ownerPhone: data.phone,
+        phone: data.phone,
+      });
+    }
+    const passwordHash = await bcrypt.hash(data.password, 12);
+    await createClientCredential(email, passwordHash, request.app.locals.env, tenantId);
+    credentialCreated = true;
     await runWithTenant(registration, async () => {
-      user = await User.create({ name: data.name, email, phone: data.phone, password, role: "admin" });
-      await createClientCredential(email, password, request.app.locals.env, tenantId);
-      credentialCreated = true;
+      user = {
+        _id: registration.adminUserId,
+        name: data.name,
+        email,
+        phone: data.phone,
+        role: "admin",
+      };
       setAuthCookie(response, user, request.app.locals.env);
       authCookieSet = true;
     });
@@ -443,8 +530,9 @@ router.post("/register/admin-account", async (request, response, next) => {
       secure: request.app.locals.env.NODE_ENV === "production",
     });
     const cleanup = [];
-    if (credentialCreated) cleanup.push(deleteClientCredential(signupLockKey, request.app.locals.env, registration?.tenantId));
-    if (user && registration) cleanup.push(runWithTenant(registration, () => User.deleteOne({ _id: user._id })));
+    if (credentialCreated) {
+      cleanup.push(deleteClientCredential(signupLockKey, request.app.locals.env, registration?.tenantId));
+    }
     if (registration) cleanup.push(registration.deleteOne());
     if (cleanup.length) await Promise.all(cleanup);
     if (error.code === 11000) {
@@ -458,9 +546,8 @@ router.post("/register/admin-account", async (request, response, next) => {
 
 router.post("/admin-store-setup", requireAuth, parseSignupLogo, async (request, response, next) => {
   const uploadedLogo = request.file ? `/uploads/store/${request.file.filename}` : "";
-  let settingsCreated = false;
   try {
-    if (!request.app.locals.env.TENANT_MONGO_URI || request.user.role !== "admin") {
+    if (!tenantSignupEnabled(request.app.locals.env) || request.user.role !== "admin") {
       removeSignupLogo(request.file);
       return response.status(403).json({ success: false, message: "An admin account on the shared platform is required." });
     }
@@ -474,7 +561,7 @@ router.post("/admin-store-setup", requireAuth, parseSignupLogo, async (request, 
       removeSignupLogo(request.file);
       return response.status(409).json({ success: false, message: "This signup is not awaiting store setup." });
     }
-    if (await StoreSettings.exists({ key: "default" })) {
+    if (registration.storeProfile) {
       removeSignupLogo(request.file);
       return response.status(409).json({ success: false, message: "Store setup has already been completed." });
     }
@@ -492,8 +579,7 @@ router.post("/admin-store-setup", requireAuth, parseSignupLogo, async (request, 
       return response.status(400).json({ success: false, message: "This business type is no longer available. Select an active type and try again." });
     }
     await assignTenantSlug(registration, PendingTenantRegistration, parsed.data.storeName);
-    const settings = await StoreSettings.create({
-      key: "default",
+    const storeProfile = {
       businessType: businessSegment.baseProfile,
       businessSegmentId: businessSegment.segmentId,
       businessSegmentCode: businessSegment.code,
@@ -509,8 +595,8 @@ router.post("/admin-store-setup", requireAuth, parseSignupLogo, async (request, 
       deliveryFee: parsed.data.deliveryFee,
       freeDeliveryAbove: parsed.data.freeDeliveryAbove,
       theme: parsed.data.theme,
-    });
-    settingsCreated = true;
+    };
+    registration.storeProfile = storeProfile;
     registration.businessName = parsed.data.storeName;
     registration.businessType = businessSegment.name;
     registration.phone = parsed.data.storePhone;
@@ -522,25 +608,27 @@ router.post("/admin-store-setup", requireAuth, parseSignupLogo, async (request, 
     await registration.save();
     if (registration.leadId) {
       const lead = await Lead.findById(registration.leadId);
-      if (!lead || lead.status !== "Interested" || lead.email !== registration.adminEmail) {
+      const alreadyConvertedForThisTenant = lead?.status === "Converted" && lead.tenantId === registration.tenantId;
+      if (!lead || (lead.status !== "Interested" && !alreadyConvertedForThisTenant) || lead.email !== registration.adminEmail) {
         throw new Error("The originating lead record could not be updated after store setup.");
       }
-      lead.status = "Converted";
-      lead.tenantId = registration.tenantId;
-      lead.storeSlug = registration.slug || "";
-      lead.invitationTokenHash = "";
-      lead.invitationExpiresAt = null;
-      lead.history.push({
-        type: "Conversion",
-        status: "Converted",
-        details: `Signup and store setup completed for ${registration.businessName}.`,
-        createdBy: "Signup workflow",
-      });
+      if (!alreadyConvertedForThisTenant) {
+        lead.status = "Converted";
+        lead.tenantId = registration.tenantId;
+        lead.storeSlug = registration.slug || "";
+        lead.invitationTokenHash = "";
+        lead.invitationExpiresAt = null;
+        lead.history.push({
+          type: "Conversion",
+          status: "Converted",
+          details: `Signup and store setup completed for ${registration.businessName}.`,
+          createdBy: "Signup workflow",
+        });
+      }
       await lead.save();
     }
-    return response.status(201).json({ success: true, data: settings, message: "Store setup complete. Continue to subscription registration." });
+    return response.status(201).json({ success: true, data: storeProfile, message: "Store setup complete. Continue to database setup." });
   } catch (error) {
-    if (settingsCreated) await StoreSettings.deleteOne({ key: "default" });
     removeSignupLogo(request.file);
     return next(error);
   }
@@ -602,7 +690,7 @@ router.post("/register/admin", async (request, response, next) => {
     }
 
     env = request.app.locals.env;
-    if (!tenant && env.TENANT_MONGO_URI) {
+    if (!tenant && tenantSignupEnabled(env)) {
       return response.status(409).json({ success: false, message: "This shared API requires the tenant ID issued by Super Admin. Legacy database URI signup is disabled to protect existing stores." });
     }
     if (!tenant && !env.CUSTOMER_DATABASE_ENCRYPTION_KEY) {
@@ -938,6 +1026,27 @@ router.post("/login/admin", createLoginHandler(["admin", "manager", "user"]));
 
 router.get("/me", requireAuth, async (request, response, next) => {
   try {
+    const tenant = getCurrentTenant();
+    if (tenant?.status === "Pending" && !tenant.databaseConfig?.encryptedUri) {
+      const registration = await getPendingRegistrationWithUserId(tenant, request.user.id);
+      if (registration?.adminUserId?.toString() !== request.user.id) {
+        return response.status(401).json({ success: false, message: "Account no longer exists." });
+      }
+      const user = {
+        _id: registration.adminUserId,
+        name: registration.adminName,
+        email: registration.adminEmail,
+        phone: registration.ownerPhone,
+        role: "admin",
+        status: "Pending",
+      };
+      return response.json({
+        success: true,
+        user: { ...publicUser(user), subscription: null },
+        onboardingComplete: Boolean(registration.storeProfile),
+        databaseSetupComplete: false,
+      });
+    }
     const user = await User.findById(request.user.id);
     if (!user) {
       return response.status(401).json({ success: false, message: "Account no longer exists." });
@@ -948,7 +1057,6 @@ router.get("/me", requireAuth, async (request, response, next) => {
       serializedUser.subscription = await getSubscriptionForAuthentication(user);
     }
     const storeSetupComplete = user.role !== "admin" || Boolean(await StoreSettings.exists({ key: "default" }));
-    const tenant = getCurrentTenant();
     const databaseSetupComplete = !tenant || tenant.status !== "Pending" || Boolean(tenant.databaseConfig?.encryptedUri);
     return response.json({ success: true, user: serializedUser, onboardingComplete: storeSetupComplete, databaseSetupComplete });
   } catch (error) {

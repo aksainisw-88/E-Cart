@@ -174,7 +174,7 @@ router.patch("/:id", async (request, response, next) => {
 
 router.post("/:id/convert", async (request, response, next) => {
   try {
-    if (!request.app.locals.env.TENANT_MONGO_URI) {
+    if (!(request.app.locals.env.TENANT_MONGO_URI || request.app.locals.env.DIRECT_TENANT_DATABASES)) {
       return response.status(503).json({ success: false, message: "Shared-platform signup is not configured. Configure tenant provisioning before sending signup invitations." });
     }
     const lead = await Lead.findById(request.params.id).select("+invitationTokenHash");

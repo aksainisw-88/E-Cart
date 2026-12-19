@@ -6,7 +6,7 @@ const databaseOptions = { serverSelectionTimeoutMS: 10000, connectTimeoutMS: 100
 let activeMongoUri = "";
 let databaseSwitching = false;
 
-const connectDatabase = async (mongoUri, superAdminMongoUri, nodeEnv, encryptionKey, tenantMongoUri = "") => {
+const connectDatabase = async (mongoUri, superAdminMongoUri, nodeEnv, encryptionKey, tenantMongoUri = "", directTenantDatabases = false) => {
   if (nodeEnv === "production" && !encryptionKey) {
     throw new Error("CUSTOMER_DATABASE_ENCRYPTION_KEY must be configured for each customer API deployment.");
   }
@@ -15,13 +15,14 @@ const connectDatabase = async (mongoUri, superAdminMongoUri, nodeEnv, encryption
   }
   await connectSuperAdminDatabase(superAdminMongoUri);
 
-  const savedUri = !tenantMongoUri && superAdminConnection.readyState === 1 && encryptionKey
+  const tenantPlatformEnabled = Boolean(tenantMongoUri || directTenantDatabases);
+  const savedUri = !tenantPlatformEnabled && superAdminConnection.readyState === 1 && encryptionKey
     ? await getSavedUri(encryptionKey)
     : null;
-  const selectedUri = tenantMongoUri ? "" : savedUri || mongoUri;
+  const selectedUri = tenantPlatformEnabled ? "" : savedUri || mongoUri;
   if (!selectedUri) {
-    if (tenantMongoUri) {
-      console.log("Shared tenant mode active; a separate MONGO_URI is not required");
+    if (tenantPlatformEnabled) {
+      console.log(`Shared tenant mode active${directTenantDatabases ? " with admin-provided databases" : ""}; a separate MONGO_URI is not required`);
       return;
     }
     if (nodeEnv === "production") throw new Error("MONGO_URI must be configured before database setup in customer Settings.");

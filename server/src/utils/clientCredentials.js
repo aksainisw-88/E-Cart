@@ -20,7 +20,11 @@ const credentialDeploymentId = (env, tenantId) => tenantId || deploymentIdFor(en
 
 const createClientCredential = async (email, passwordHash, env, tenantId) => {
   ensureControlPlaneReady();
-  return ClientCredential.create({ deploymentId: credentialDeploymentId(env, tenantId), email: email.toLowerCase(), passwordHash });
+  return ClientCredential.findOneAndUpdate(
+    { deploymentId: credentialDeploymentId(env, tenantId), email: email.toLowerCase() },
+    { passwordHash },
+    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+  );
 };
 
 const upsertClientCredential = async (email, passwordHash, env) => {
@@ -71,7 +75,7 @@ const deleteClientCredential = async (email, env, tenantId) => {
 };
 
 const syncExistingStaffCredentials = async (env) => {
-  if (connection.readyState !== 1 || !env.MONGO_URI || env.TENANT_MONGO_URI) return;
+  if (connection.readyState !== 1 || !env.MONGO_URI || env.TENANT_MONGO_URI || env.DIRECT_TENANT_DATABASES) return;
   const User = require("../models/User");
   const deploymentId = deploymentIdFor(env);
   const users = await User.find({ role: { $in: ["admin", "manager", "user"] } }).select("+password email").lean();

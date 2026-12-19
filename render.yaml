@@ -11,7 +11,11 @@ services:
         value: production
       - key: CLIENT_URL
         value: https://e-cart-client-gamma.vercel.app
-      - key: TENANT_MONGO_URI
+      - key: DIRECT_TENANT_DATABASES
+        value: "true"
+      - key: SUPER_ADMIN_MONGO_URI
+        sync: false
+      - key: CUSTOMER_DATABASE_ENCRYPTION_KEY
         sync: false
       - key: JWT_SECRET
         sync: false

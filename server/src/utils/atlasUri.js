@@ -32,7 +32,8 @@ const parseAtlasUri = (uri) => {
     || !parsed.username
     || !parsed.password
     || parsed.hash
-    || !/^[a-zA-Z0-9_-]{1,63}$/.test(databaseName)
+    || databaseName.trim() !== databaseName
+    || !/^[a-zA-Z0-9 _-]{1,63}$/.test(databaseName)
     || ["admin", "local", "config"].includes(databaseName.toLowerCase())
     || !optionsAllowed
     || !safeWriteConcern

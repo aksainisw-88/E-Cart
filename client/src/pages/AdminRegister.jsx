@@ -48,9 +48,11 @@ const AdminRegister = () => {
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || "Unable to check signup availability.");
-        return result.sharedPlatform;
+        return result;
       })
-      .then((sharedPlatform) => { if (active) setOnboardingMode(sharedPlatform && !getTenantId() ? "shared" : "legacy"); })
+      .then(({ sharedPlatform, directTenantDatabases }) => {
+        if (active) setOnboardingMode(sharedPlatform && (directTenantDatabases || !getTenantId()) ? "shared" : "legacy");
+      })
       .catch(() => { if (active) setOnboardingMode("unavailable"); });
     fetch(`${API_URL}/api/business-segments`)
       .then(async (response) => {

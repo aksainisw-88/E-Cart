@@ -56,6 +56,7 @@ const decryptTenantUri = (config) => {
 
 const getTenantConnection = async (tenant) => {
   if (!tenant.databaseConfig?.encryptedUri) {
+    if (!tenantRootConnection && tenant.status === "Pending") return null;
     return tenantRootConnection.useDb(tenant.databaseName, { useCache: true });
   }
   const current = tenantConnections.get(tenant.tenantId);
@@ -98,6 +99,9 @@ const createTenantModel = (modelName, schema) => {
 
 const runWithTenant = async (tenant, callback) => {
   const connection = await getTenantConnection(tenant);
+  if (!connection) {
+    return tenantContext.run({ tenantId: tenant.tenantId, connection: null, tenant }, callback);
+  }
   let initialization = initializedDatabases.get(tenant.tenantId);
   if (!initialization) {
     initialization = Promise.resolve().then(async () => {
@@ -179,6 +183,7 @@ const isPublicCustomerTenantRequest = (request) => {
   return /^\/api\/super-admin(?:\/|$)/.test(path)
     || /^\/api\/catalog(?:\/|$)/.test(path)
     || path === "/api/auth/onboarding-config"
+    || /^\/api\/auth\/(?:admin-signup-otp|register\/admin-account)$/.test(path)
     || /^\/api\/auth\/(?:login(?:\/customer)?|register|signup-otp|forgot-password)$/.test(path);
 };
 
@@ -201,7 +206,10 @@ const tenantDatabaseMiddleware = (request, response, next) => {
     ? selectedIdentifiers
     : isPublicCustomerTenantRequest(request) ? [] : [tokenTenantId].filter(Boolean);
   if (!requestedIdentifiers.length) return next();
-  if (!tenantRootConnection || tenantRootConnection.readyState !== 1) {
+  if (
+    (!tenantRootConnection || tenantRootConnection.readyState !== 1)
+    && !request.app.locals.env.DIRECT_TENANT_DATABASES
+  ) {
     return response.status(503).json({
       success: false,
       message: "Tenant databases are not configured on this API. Contact the platform administrator.",
