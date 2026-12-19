@@ -156,6 +156,23 @@ const resolveTenant = async (tenantId) => {
   throw error;
 };
 
+const resolveTenantForStaffLogin = async (email) => {
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!normalizedEmail) return null;
+
+  const tenant = await Tenant.findOne({ adminEmail: normalizedEmail }).lean();
+  if (tenant) return tenant;
+  return PendingTenantRegistration.findOne({
+    adminEmail: normalizedEmail,
+    status: "Pending",
+  }).lean();
+};
+
+const isStaffLoginRequest = (request) => (
+  request.method === "POST"
+  && request.originalUrl.split("?")[0] === "/api/auth/login/admin"
+);
+
 const isTenantOnboardingRequest = (request) => {
   const path = request.originalUrl.split("?")[0];
   return /^\/api\/auth\/(?:login\/admin|me|logout|admin-store-setup|admin-forgot-password|admin-reset-password|forgot-password|reset-password)$/.test(path)
@@ -176,6 +193,12 @@ const restrictPendingTenant = (tenant, request) => {
   const error = new Error("This store is suspended. Contact the platform administrator.");
   error.statusCode = 403;
   return error;
+};
+
+const runWithTenantForRequest = (tenant, request, next) => {
+  const restrictionError = restrictPendingTenant(tenant, request);
+  if (restrictionError) return next(restrictionError);
+  return runWithTenant(tenant, next);
 };
 
 const isPublicCustomerTenantRequest = (request) => {
@@ -205,7 +228,14 @@ const tenantDatabaseMiddleware = (request, response, next) => {
   const requestedIdentifiers = selectedIdentifiers.length
     ? selectedIdentifiers
     : isPublicCustomerTenantRequest(request) ? [] : [tokenTenantId].filter(Boolean);
-  if (!requestedIdentifiers.length) return next();
+  if (!requestedIdentifiers.length) {
+    const sharedTenantMode = tenantRootConnection?.readyState === 1
+      || request.app.locals.env.DIRECT_TENANT_DATABASES;
+    if (!isStaffLoginRequest(request) || !sharedTenantMode) return next();
+    return resolveTenantForStaffLogin(request.body?.email)
+      .then((tenant) => tenant ? runWithTenantForRequest(tenant, request, next) : next())
+      .catch(next);
+  }
   if (
     (!tenantRootConnection || tenantRootConnection.readyState !== 1)
     && !request.app.locals.env.DIRECT_TENANT_DATABASES
@@ -226,11 +256,14 @@ const tenantDatabaseMiddleware = (request, response, next) => {
       }
       const tenant = tenants[0];
       if (!tenant) return next();
-      const restrictionError = restrictPendingTenant(tenant, request);
-      if (restrictionError) return next(restrictionError);
-      return runWithTenant(tenant, next);
+      return runWithTenantForRequest(tenant, request, next);
     })
-    .catch(next);
+    .catch((error) => {
+      if (!isStaffLoginRequest(request) || error.statusCode !== 404) return next(error);
+      return resolveTenantForStaffLogin(request.body?.email)
+        .then((tenant) => tenant ? runWithTenantForRequest(tenant, request, next) : next(error))
+        .catch(next);
+    });
 };
 
 module.exports = {
@@ -242,6 +275,7 @@ module.exports = {
   getCurrentTenantId,
   initializeTenantDatabase,
   resolveTenant,
+  resolveTenantForStaffLogin,
   runWithTenant,
   restrictPendingTenant,
   tenantDatabaseMiddleware,
