@@ -5,9 +5,20 @@ const { parse } = require("csv-parse/sync");
 const { z } = require("zod");
 const Product = require("../models/Product");
 const Purchase = require("../models/Purchase");
+const PurchaseTrn = require("../models/PurchaseTrn");
+const PurchaseDtl = require("../models/PurchaseDtl");
 const Vendor = require("../models/Vendor");
 const StoreLocation = require("../models/StoreLocation");
 const PurchaseAdjustment = require("../models/PurchaseAdjustment");
+const {
+  createPurchaseTransaction,
+  ensurePurchaseTransactionForPurchase,
+  ensurePurchaseTransactions,
+  purchaseDetailFields,
+  recalculatePurchaseTransaction,
+  samePurchaseInvoiceHeader,
+  syncPurchaseDetail,
+} = require("../utils/purchaseTransactions");
 
 const router = express.Router();
 const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
@@ -77,7 +88,7 @@ const getAmounts = (data) => {
   const amount = Math.max(Number((data.quantity * rate + taxAmount - data.discount).toFixed(2)), 0);
   return { rate, taxAmount, amount, total: amount };
 };
-const createInvoiceNumber = () => `PUR-${new Date().getFullYear()}-${Date.now().toString().slice(-8)}`;
+const createInvoiceNumber = () => `PUR-${new Date().getFullYear()}-${randomUUID()}`;
 
 const changeProductStock = (product, locationId, quantityChange, legacyStockLocationId = locationId) => {
   if (!locationId) {
@@ -132,13 +143,7 @@ const updateVariantStock = (product, variantInput, locationId, quantityChange) =
   else if (quantityChange > 0) target.locationStock.push({ location: locationId, quantity: quantityChange });
 };
 
-const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") => {
-  const groupId = invoiceGroupId || `PINV-${randomUUID()}`;
-  if (Array.isArray(input?.items) && input.items.length) {
-    const created = [];
-    for (const item of input.items) created.push(await createPurchase(item, groupId, assignedLocationId));
-    return created;
-  }
+const createPurchaseLine = async (input, invoiceGroupId, purchaseTrnId, assignedLocationId = "") => {
   const data = purchaseSchema.parse(assignedLocationId ? { ...input, location: assignedLocationId } : input);
   const [vendor, product] = await Promise.all([resolveVendor(data.vendor), resolveProduct(data.product)]);
   if (!product) throw new Error("Product not found. Use the product ID or exact product name.");
@@ -150,7 +155,13 @@ const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") =>
   if (data.location && !location) throw Object.assign(new Error("Select an active stock location."), { statusCode: 400 });
   if (productVariant && !location) throw Object.assign(new Error("A stock location is required for variant purchases."), { statusCode: 400 });
   const amounts = getAmounts(purchaseData);
-  const purchase = await Purchase.create({ ...purchaseData, invoiceGroupId: groupId, variant: productVariant?.name || "", ...amounts, remainingQuantity: data.quantity + data.freeQuantity, invoiceNumber: createInvoiceNumber(), vendor: vendor._id, product: product._id, location: location?._id, productName: product.name });
+  const purchase = await Purchase.create({ ...purchaseData, invoiceGroupId, purchaseTrn: purchaseTrnId, variant: productVariant?.name || "", ...amounts, remainingQuantity: data.quantity + data.freeQuantity, invoiceNumber: createInvoiceNumber(), vendor: vendor._id, product: product._id, location: location?._id, productName: product.name });
+  try {
+    await PurchaseDtl.create(purchaseDetailFields(purchase, purchaseTrnId));
+  } catch (error) {
+    await purchase.deleteOne();
+    throw error;
+  }
   const purchaseQuantity = data.quantity + data.freeQuantity;
   await changeProductStockAtLocation(product, location?._id, purchaseQuantity);
   if (productVariant) updateVariantStock(product, productVariant.name, location?._id, purchaseQuantity);
@@ -164,6 +175,52 @@ const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") =>
   return purchase.populate("vendor", "name").then((entry) => entry.populate("product", "name category price")).then((entry) => entry.populate("location", "name city"));
 };
 
+const createPurchase = async (input, invoiceGroupId, assignedLocationId = "") => {
+  const items = Array.isArray(input?.items) ? input.items : [input];
+  if (!items.length) throw Object.assign(new Error("Add at least one product to the purchase invoice."), { statusCode: 400 });
+  const dataItems = items.map((item) => purchaseSchema.parse(assignedLocationId ? { ...item, location: assignedLocationId } : item));
+  const preparedItems = [];
+  for (const data of dataItems) {
+    const [vendor, product, location] = await Promise.all([
+      resolveVendor(data.vendor),
+      resolveProduct(data.product),
+      resolveActiveLocation(data.location),
+    ]);
+    if (!product) throw Object.assign(new Error("Product not found. Use the product ID or exact product name."), { statusCode: 404 });
+    if (data.location && !location) throw Object.assign(new Error("Select an active stock location."), { statusCode: 400 });
+    const productVariant = data.variant ? findVariant(product, data.variant) : null;
+    if (data.variant && !productVariant) throw Object.assign(new Error("Select a variant that belongs to the chosen product."), { statusCode: 400 });
+    if (productVariant && !location) throw Object.assign(new Error("A stock location is required for variant purchases."), { statusCode: 400 });
+    preparedItems.push({ data, vendor, location });
+  }
+
+  if (!samePurchaseInvoiceHeader(preparedItems)) {
+    throw Object.assign(new Error("All products in one purchase invoice must use the same vendor, vendor invoice number, reference, location, and invoice date."), { statusCode: 400 });
+  }
+
+  const firstItem = preparedItems[0];
+  const groupId = invoiceGroupId || `PINV-${randomUUID()}`;
+  const transaction = await createPurchaseTransaction({
+    vendor: firstItem.vendor._id,
+    vendorInvoiceNumber: firstItem.data.vendorInvoiceNumber,
+    referenceNumber: firstItem.data.referenceNumber,
+    location: firstItem.location?._id,
+    purchaseDate: firstItem.data.purchaseDate,
+  }, groupId);
+  const created = [];
+  try {
+    for (const item of dataItems) {
+      created.push(await createPurchaseLine(item, groupId, transaction._id, assignedLocationId));
+    }
+  } catch (error) {
+    await recalculatePurchaseTransaction(transaction._id);
+    throw error;
+  }
+  await recalculatePurchaseTransaction(transaction._id);
+  const updatedTransaction = await PurchaseTrn.findById(transaction._id);
+  return { transaction: updatedTransaction, items: created };
+};
+
 router.get("/", async (request, response, next) => {
   try {
     const filter = request.query.vendor ? { vendor: request.query.vendor } : {};
@@ -174,7 +231,9 @@ router.get("/", async (request, response, next) => {
         : { location: assignedLocation._id };
       Object.assign(filter, locationFilter);
     }
-    const purchases = await Purchase.find(filter).populate("vendor", "name").populate("product", "name").populate("location", "name city").sort({ purchaseDate: -1, createdAt: -1 });
+    const purchaseRows = await Purchase.find(filter).sort({ purchaseDate: -1, createdAt: -1 });
+    await ensurePurchaseTransactions(purchaseRows.filter((purchase) => !purchase.purchaseTrn));
+    const purchases = await Purchase.find(filter).populate("purchaseTrn").populate("vendor", "name").populate("product", "name").populate("location", "name city").sort({ purchaseDate: -1, createdAt: -1 });
     response.json({ success: true, data: purchases });
   } catch (error) { next(error); }
 });
@@ -189,8 +248,8 @@ router.get("/adjustments", async (request, response, next) => {
 
 router.post("/", async (request, response, next) => {
   try {
-    const purchase = await createPurchase(request.body, undefined, request.user.locationId || "");
-    response.status(201).json({ success: true, data: purchase });
+    const result = await createPurchase(request.body, undefined, request.user.locationId || "");
+    response.status(201).json({ success: true, data: result });
   } catch (error) { next(error); }
 });
 
@@ -307,15 +366,20 @@ router.post("/import", csvUpload.single("file"), async (request, response, next)
     });
 
     const imported = [];
-    for (const items of groups.values()) imported.push(...await createPurchase({ items }, undefined, assignedLocation?._id.toString() || ""));
+    for (const items of groups.values()) {
+      const result = await createPurchase({ items }, undefined, assignedLocation?._id.toString() || "");
+      imported.push(...result.items);
+    }
     response.status(201).json({ success: true, imported: groups.size, importedInvoices: groups.size, importedLines: imported.length, skippedRows, data: imported });
   } catch (error) { next(error); }
 });
 
 router.put("/:id", async (request, response, next) => {
   try {
-    const oldPurchase = await Purchase.findById(request.params.id);
+    let oldPurchase = await Purchase.findById(request.params.id);
     if (!oldPurchase) return response.status(404).json({ success: false, message: "Purchase entry not found" });
+    await ensurePurchaseTransactionForPurchase(oldPurchase);
+    oldPurchase = await Purchase.findById(request.params.id);
     const assignedLocation = await assignedLocationFor(request);
     if (assignedLocation && !purchaseBelongsToLocation(oldPurchase, assignedLocation)) return response.status(404).json({ success: false, message: "Purchase entry not found at your assigned location." });
     if (assignedLocation && request.body.location && request.body.location !== assignedLocation._id.toString()) return response.status(403).json({ success: false, message: "You can only edit purchases for your assigned store location." });
@@ -330,6 +394,16 @@ router.put("/:id", async (request, response, next) => {
     const location = await resolveActiveLocation(data.location);
     if (data.location && !location) return response.status(400).json({ success: false, message: "Select an active stock location." });
     if (productVariant && !location) return response.status(400).json({ success: false, message: "A stock location is required for variant purchases." });
+    const purchaseTrn = oldPurchase.purchaseTrn ? await PurchaseTrn.findById(oldPurchase.purchaseTrn) : null;
+    if (purchaseTrn && (
+      !purchaseTrn.vendor.equals(vendor._id)
+      || normalizeText(purchaseTrn.vendorInvoiceNumber) !== normalizeText(data.vendorInvoiceNumber)
+      || normalizeText(purchaseTrn.referenceNumber) !== normalizeText(data.referenceNumber)
+      || (purchaseTrn.location?.toString() || "") !== (location?._id.toString() || "")
+      || new Date(purchaseTrn.purchaseDate).toISOString().slice(0, 10) !== data.purchaseDate.toISOString().slice(0, 10)
+    )) {
+      return response.status(400).json({ success: false, message: "Invoice header details cannot be changed while editing a product line. Keep the vendor, invoice number, reference, location, and date unchanged." });
+    }
     const oldProduct = await Product.findById(oldPurchase.product);
     const oldVendor = await Vendor.findById(oldPurchase.vendor);
     const sameProduct = Boolean(oldProduct && oldProduct._id.equals(product._id));
@@ -367,14 +441,17 @@ router.put("/:id", async (request, response, next) => {
     await stockProduct.save();
     balanceVendor.pendingAmount += amounts.total;
     await balanceVendor.save();
+    await syncPurchaseDetail(purchase);
     response.json({ success: true, data: purchase });
   } catch (error) { next(error); }
 });
 
 router.delete("/:id", async (request, response, next) => {
   try {
-    const purchase = await Purchase.findById(request.params.id);
+    let purchase = await Purchase.findById(request.params.id);
     if (!purchase) return response.status(404).json({ success: false, message: "Purchase entry not found" });
+    await ensurePurchaseTransactionForPurchase(purchase);
+    purchase = await Purchase.findById(request.params.id);
     const assignedLocation = await assignedLocationFor(request);
     if (assignedLocation && !purchaseBelongsToLocation(purchase, assignedLocation)) return response.status(404).json({ success: false, message: "Purchase entry not found at your assigned location." });
     const defaultLocation = assignedLocation?.isDefault ? assignedLocation : await StoreLocation.findOne({ isDefault: true }).select("_id").lean();
@@ -389,7 +466,10 @@ router.delete("/:id", async (request, response, next) => {
       await product.save();
     }
     if (vendor) { vendor.pendingAmount = Math.max(0, vendor.pendingAmount - purchase.total); await vendor.save(); }
+    const purchaseTrnId = purchase.purchaseTrn;
+    await PurchaseDtl.deleteOne({ purchase: purchase._id });
     await purchase.deleteOne();
+    await recalculatePurchaseTransaction(purchaseTrnId);
     response.json({ success: true, message: "Purchase entry deleted" });
   } catch (error) { next(error); }
 });

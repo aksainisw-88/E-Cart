@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 
-const SearchableSelect = ({ label, options, value, onChange, placeholder, className = "" }) => {
+const SearchableSelect = ({ label, options, value, onChange, placeholder, className = "", disabled = false }) => {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -60,16 +60,17 @@ const SearchableSelect = ({ label, options, value, onChange, placeholder, classN
           aria-controls={listId}
           aria-activedescendant={open && filteredOptions.length && activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined}
           value={open ? query : selected?.label || ""}
-          onFocus={() => { setOpen(true); setQuery(""); setActiveIndex(-1); }}
+          onFocus={() => { if (!disabled) { setOpen(true); setQuery(""); setActiveIndex(-1); } }}
           onChange={(event) => { setQuery(event.target.value); onChange(""); setOpen(true); setActiveIndex(0); }}
-          onKeyDown={handleKeyDown}
+          onKeyDown={disabled ? undefined : handleKeyDown}
+          disabled={disabled}
           placeholder={placeholder || `Search ${label.toLowerCase()}...`}
           autoComplete="off"
-          className="h-11 w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-9 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
+          className="h-11 w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-9 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:bg-slate-50 disabled:text-slate-400"
         />
         <ChevronDown className={`pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
       </div>
-      {open && (
+      {open && !disabled && (
         <div id={listId} role="listbox" aria-label={`${label} results`} className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl">
           {filteredOptions.length ? filteredOptions.map((option, index) => (
             <button

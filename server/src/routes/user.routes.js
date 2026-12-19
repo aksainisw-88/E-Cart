@@ -11,6 +11,8 @@ const ProductCategory = require("../models/ProductCategory");
 const Order = require("../models/Order");
 const PosSale = require("../models/PosSale");
 const Purchase = require("../models/Purchase");
+const PurchaseTrn = require("../models/PurchaseTrn");
+const PurchaseDtl = require("../models/PurchaseDtl");
 const PurchaseAdjustment = require("../models/PurchaseAdjustment");
 const Vendor = require("../models/Vendor");
 const VendorPayment = require("../models/VendorPayment");
@@ -227,6 +229,8 @@ router.post("/store-reset/confirm", async (request, response, next) => {
         const customers = await User.deleteMany({ role: "customer" }, { session });
         const orders = await Order.deleteMany({}, { session });
         const posSales = await PosSale.deleteMany({}, { session });
+        const purchaseDetails = await PurchaseDtl.deleteMany({}, { session });
+        const purchaseTransactions = await PurchaseTrn.deleteMany({}, { session });
         const purchases = await Purchase.deleteMany({}, { session });
         const purchaseAdjustments = await PurchaseAdjustment.deleteMany({}, { session });
         const vendors = await Vendor.deleteMany({}, { session });
@@ -243,6 +247,8 @@ router.post("/store-reset/confirm", async (request, response, next) => {
           customers: customers.deletedCount,
           orders: orders.deletedCount,
           posSales: posSales.deletedCount,
+          purchaseTransactions: purchaseTransactions.deletedCount,
+          purchaseDetails: purchaseDetails.deletedCount,
           purchases: purchases.deletedCount,
           purchaseAdjustments: purchaseAdjustments.deletedCount,
           vendors: vendors.deletedCount,

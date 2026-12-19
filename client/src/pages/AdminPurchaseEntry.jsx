@@ -12,6 +12,8 @@ const getPurchaseItemTotal = (item) => {
   return Math.max(Number((subtotal + tax - (Number(item.discount) || 0)).toFixed(2)), 0);
 };
 const getInvoiceGroupKey = (entry) => {
+  const transactionId = entry.purchaseTrn?._id || entry.purchaseTrn;
+  if (transactionId) return `transaction:${transactionId}`;
   if (entry.invoiceGroupId) return `group:${entry.invoiceGroupId}`;
   const invoiceNumber = String(entry.vendorInvoiceNumber || "").trim().toLocaleLowerCase();
   if (!invoiceNumber) return `entry:${entry._id}`;
@@ -100,13 +102,15 @@ const AdminPurchaseEntry = () => {
     });
     return Array.from(groups.values()).map((group) => {
       const first = group.items[0];
+      const transaction = first.purchaseTrn && typeof first.purchaseTrn === "object" ? first.purchaseTrn : null;
       return {
         ...group,
         first,
-        total: group.items.reduce((sum, item) => sum + Number(item.total || 0), 0),
-        amount: group.items.reduce((sum, item) => sum + Number(item.amount ?? item.total ?? 0), 0),
-        taxAmount: group.items.reduce((sum, item) => sum + Number(item.taxAmount || 0), 0),
-        paidAmount: group.items.reduce((sum, item) => sum + Number(item.paidAmount || 0), 0),
+        transaction,
+        total: transaction?.total ?? group.items.reduce((sum, item) => sum + Number(item.total || 0), 0),
+        amount: transaction?.amount ?? group.items.reduce((sum, item) => sum + Number(item.amount ?? item.total ?? 0), 0),
+        taxAmount: transaction?.taxAmount ?? group.items.reduce((sum, item) => sum + Number(item.taxAmount || 0), 0),
+        paidAmount: transaction?.paidAmount ?? group.items.reduce((sum, item) => sum + Number(item.paidAmount || 0), 0),
       };
     });
   }, [entries]);
@@ -199,7 +203,7 @@ const AdminPurchaseEntry = () => {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Unable to save purchase entry.");
-      setMessage(editingId ? "Purchase entry updated and stock adjusted." : `${itemsToSave.length} purchase ${itemsToSave.length === 1 ? "entry" : "entries"} saved and stock updated.`);
+      setMessage(editingId ? "Purchase line updated and stock adjusted." : `Purchase invoice saved with ${itemsToSave.length} product ${itemsToSave.length === 1 ? "line" : "lines"}; stock updated.`);
       setPurchaseItems([]);
       resetForm();
       await refresh();
@@ -280,15 +284,15 @@ const AdminPurchaseEntry = () => {
 
       <div className="space-y-6">
         {showPurchaseForm && <section className="rounded-xl border border-slate-200 bg-white">
-          <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:px-6"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary"><PackagePlus className="h-5 w-5" /></span><div><p className="text-xs font-semibold uppercase tracking-wide text-primary">{editingId ? "Editing purchase" : "New invoice"}</p><h2 className="text-lg font-bold text-slate-900">Supplier stock intake</h2></div></div><p className="text-xs text-slate-500">Fields marked required must be filled before saving.</p></div>
+          <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:px-6"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary"><PackagePlus className="h-5 w-5" /></span><div><p className="text-xs font-semibold uppercase tracking-wide text-primary">{editingId ? "Editing purchase line" : "New invoice"}</p><h2 className="text-lg font-bold text-slate-900">Supplier stock intake</h2></div></div><p className="text-xs text-slate-500">Add multiple products to one invoice. Fields marked required must be filled before saving.</p></div>
           <div className="space-y-6 p-5 sm:p-6">
             <div><h3 className="text-sm font-semibold text-slate-900">Invoice details</h3><p className="mt-1 text-xs text-slate-500">Record the vendor’s invoice and receiving branch.</p></div>
-          <SearchableSelect label="Vendor" value={form.vendor} onChange={(vendorId) => setForm((current) => ({ ...current, vendor: vendorId }))} placeholder="Search vendors by name, phone, or email" options={vendors.map((vendor) => ({ value: vendor._id, label: vendor.name, description: [vendor.phone, vendor.email].filter(Boolean).join(" · ") }))} />
+          <SearchableSelect label="Vendor" value={form.vendor} onChange={(vendorId) => setForm((current) => ({ ...current, vendor: vendorId }))} placeholder="Search vendors by name, phone, or email" disabled={Boolean(editingId)} options={vendors.map((vendor) => ({ value: vendor._id, label: vendor.name, description: [vendor.phone, vendor.email].filter(Boolean).join(" · ") }))} />
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <label className="text-sm font-medium text-slate-700 xl:col-span-2">Vendor invoice no.<input required value={form.vendorInvoiceNumber} onChange={updateField("vendorInvoiceNumber")} placeholder="Invoice number printed by vendor" className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3" /></label>
-            <label className="text-sm font-medium text-slate-700">Reference no. (optional)<input value={form.referenceNumber} onChange={updateField("referenceNumber")} placeholder="Internal reference" className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
-            <label className="text-sm font-medium text-slate-700">Stock location<select required value={form.location} onChange={updateField("location")} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-primary"><option value="">Select location</option>{locations.map((location) => <option key={location._id} value={location._id}>{location.name}</option>)}</select></label>
-            <label className="text-sm font-medium text-slate-700">Invoice date<input required type="date" value={form.purchaseDate} onChange={updateField("purchaseDate")} className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3" /></label>
+            <label className="text-sm font-medium text-slate-700 xl:col-span-2">Vendor invoice no.<input required value={form.vendorInvoiceNumber} onChange={updateField("vendorInvoiceNumber")} placeholder="Invoice number printed by vendor" disabled={Boolean(editingId)} className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3 disabled:bg-slate-50 disabled:text-slate-400" /></label>
+            <label className="text-sm font-medium text-slate-700">Reference no. (optional)<input value={form.referenceNumber} onChange={updateField("referenceNumber")} placeholder="Internal reference" disabled={Boolean(editingId)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3 disabled:bg-slate-50 disabled:text-slate-400" /></label>
+            <label className="text-sm font-medium text-slate-700">Stock location<select required value={form.location} onChange={updateField("location")} disabled={Boolean(editingId)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-primary disabled:text-slate-400"><option value="">Select location</option>{locations.map((location) => <option key={location._id} value={location._id}>{location.name}</option>)}</select></label>
+            <label className="text-sm font-medium text-slate-700">Invoice date<input required type="date" value={form.purchaseDate} onChange={updateField("purchaseDate")} disabled={Boolean(editingId)} className="mt-2 h-11 w-full rounded-lg border border-slate-200 px-3 disabled:bg-slate-50 disabled:text-slate-400" /></label>
             <div className="border-t border-slate-100 pt-4 sm:col-span-2 xl:col-span-4"><h3 className="text-sm font-semibold text-slate-900">Product and batch</h3><p className="mt-1 text-xs text-slate-500">Capture the product identity and traceable batch information.</p></div>
             <SearchableSelect label="Product" value={form.product} onChange={(productId) => { const product = products.find((entry) => entry._id === productId); setForm((current) => ({ ...current, product: productId, variant: "", taxCode: product?.purchaseTaxCategory?.taxCode || "", taxRate: Number(product?.purchaseTaxCategory?.taxRate) || 0 })); }} placeholder="Search products by name or category" className="xl:col-span-2" options={products.map((product) => ({ value: product._id, label: product.name, description: `${product.category} · ${product.stock} ${product.unit || "unit"} in stock` }))} />
             <div><label htmlFor="purchase-variant" className="text-sm font-medium text-slate-700">Variant / pack<select id="purchase-variant" required={productVariants.length > 0} disabled={!productVariants.length} value={form.variant} onChange={updateField("variant")} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-primary disabled:bg-slate-50 disabled:text-slate-400"><option value="">{productVariants.length ? "Select variant / pack" : "No variants configured"}</option>{productVariants.map((variant) => <option key={variant._id || variant.name} value={variant.name}>{variant.name}{variant.sku ? ` · ${variant.sku}` : ""}</option>)}</select></label><button type="button" disabled={!selectedProduct || !locations.length || variantSaving} onClick={() => { setVariantForm({ name: "", sku: "", price: "" }); setVariantFormOpen(true); }} className="mt-2 text-xs font-semibold text-primary hover:underline disabled:cursor-not-allowed disabled:text-slate-400">+ Add variant / pack</button></div>
@@ -358,7 +362,7 @@ const AdminPurchaseEntry = () => {
               </table>
             </div>
           </section>
-          <div className="flex flex-col gap-4 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Invoice amount</p><p className="mt-1 text-xs text-slate-500">Qty × rate + tax − discount</p></div><div className="flex flex-col-reverse gap-2 sm:flex-row"><button type="button" onClick={() => { resetForm(); setShowPurchaseForm(false); }} disabled={saving} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"><X className="h-4 w-4" />Cancel</button><button type="button" onClick={addPurchaseItem} disabled={saving || Boolean(editingId)} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 text-sm font-semibold text-primary hover:bg-primary/10 disabled:opacity-50"><PackagePlus className="h-4 w-4" />Add to grid</button><button type="button" onClick={savePurchase} disabled={saving} className="inline-flex h-11 items-center justify-center gap-3 rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-dark disabled:cursor-wait disabled:opacity-60"><span>{saving ? "Saving..." : editingId ? "Update purchase" : "Save purchase"}</span><span className="border-l border-white/30 pl-3 font-bold">{formatCurrency(invoiceAmount)}</span></button></div></div>
+          <div className="flex flex-col gap-4 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Invoice amount</p><p className="mt-1 text-xs text-slate-500">Qty × rate + tax − discount</p></div><div className="flex flex-col-reverse gap-2 sm:flex-row"><button type="button" onClick={() => { resetForm(); setShowPurchaseForm(false); }} disabled={saving} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"><X className="h-4 w-4" />Cancel</button><button type="button" onClick={addPurchaseItem} disabled={saving || Boolean(editingId)} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 text-sm font-semibold text-primary hover:bg-primary/10 disabled:opacity-50"><PackagePlus className="h-4 w-4" />Add to grid</button><button type="button" onClick={savePurchase} disabled={saving} className="inline-flex h-11 items-center justify-center gap-3 rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary-dark disabled:cursor-wait disabled:opacity-60"><span>{saving ? "Saving..." : editingId ? "Update purchase line" : "Save invoice"}</span><span className="border-l border-white/30 pl-3 font-bold">{formatCurrency(invoiceAmount)}</span></button></div></div>
         </div></section>}
 
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">

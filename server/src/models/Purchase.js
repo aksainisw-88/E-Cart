@@ -5,6 +5,7 @@ const purchaseSchema = new mongoose.Schema(
   {
     invoiceNumber: { type: String, required: true, unique: true, trim: true },
     invoiceGroupId: { type: String, trim: true, default: "", index: true },
+    purchaseTrn: { type: mongoose.Schema.Types.ObjectId, ref: "PurchaseTrn", index: true },
     vendorInvoiceNumber: { type: String, trim: true, default: "" },
     referenceNumber: { type: String, trim: true, default: "" },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: "Vendor", required: true },

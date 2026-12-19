@@ -3,6 +3,7 @@ const { z } = require("zod");
 const Vendor = require("../models/Vendor");
 const VendorPayment = require("../models/VendorPayment");
 const Purchase = require("../models/Purchase");
+const { ensurePurchaseTransactionForPurchase, syncPurchaseDetail } = require("../utils/purchaseTransactions");
 const StoreLocation = require("../models/StoreLocation");
 const PurchaseAdjustment = require("../models/PurchaseAdjustment");
 
@@ -107,6 +108,8 @@ router.post("/:id/payments", async (request, response, next) => {
     if (!location && data.amount > vendor.pendingAmount) return response.status(400).json({ success: false, message: "Payment cannot exceed the vendor pending amount." });
     let purchase = null;
     if (data.purchase) {
+      const selectedPurchase = await Purchase.findById(data.purchase);
+      if (selectedPurchase) await ensurePurchaseTransactionForPurchase(selectedPurchase);
       purchase = await Purchase.findOne({ _id: data.purchase, vendor: vendor._id, ...(location ? locationPurchaseFilter(location) : {}) });
       if (!purchase) return response.status(404).json({ success: false, message: "Purchase invoice not found for this vendor." });
       const invoiceBalance = Math.max(0, purchase.total - purchase.paidAmount);
@@ -119,6 +122,7 @@ router.post("/:id/payments", async (request, response, next) => {
       purchase.paidAmount += data.amount;
       purchase.paymentStatus = purchase.paidAmount >= purchase.total ? "Paid" : "Partially paid";
       await purchase.save();
+      await syncPurchaseDetail(purchase);
     }
     await vendor.save();
     response.status(201).json({ success: true, data: payment, vendor: { ...vendor.toObject(), pendingAmount: location ? Math.max(0, scopedPendingAmount - data.amount) : vendor.pendingAmount } });
