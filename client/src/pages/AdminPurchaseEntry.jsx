@@ -36,7 +36,7 @@ const AdminPurchaseEntry = () => {
   const [historyQuery, setHistoryQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [showPurchaseForm, setShowPurchaseForm] = useState(false);
+  const [showPurchaseForm, setShowPurchaseForm] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -284,7 +284,7 @@ const AdminPurchaseEntry = () => {
 
       <div className="space-y-6">
         {showPurchaseForm && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-col justify-between gap-3 border-b border-sky-100 bg-sky-50/70 px-5 py-4 sm:flex-row sm:items-center sm:px-6"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-lg bg-sky-100 text-sky-700"><PackagePlus className="h-5 w-5" /></span><div><p className="text-xs font-semibold uppercase tracking-wide text-sky-700">{editingId ? "Editing purchase line" : "New invoice"}</p><h2 className="text-lg font-bold text-slate-900">Supplier stock intake</h2></div></div><p className="text-xs text-slate-600">Add multiple products to one invoice. Fields marked required must be filled before saving.</p></div>
+          <div className="flex flex-col justify-between gap-3 border-b border-blue-950 bg-gradient-to-r from-blue-950 via-blue-900 to-blue-800 px-5 py-4 text-white sm:flex-row sm:items-center sm:px-6"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/15 text-white"><PackagePlus className="h-5 w-5" /></span><div><p className="text-xs font-semibold uppercase tracking-wide text-blue-100">{editingId ? "Editing purchase line" : "New invoice"}</p><h2 className="text-lg font-bold text-white">Supplier stock intake</h2></div></div><p className="text-xs text-blue-100">Add multiple products to one invoice. Fields marked required must be filled before saving.</p></div>
           <div className="space-y-6 p-5 sm:p-6">
             <div><h3 className="text-sm font-semibold text-slate-900">Invoice details</h3><p className="mt-1 text-xs text-slate-500">Record the vendor’s invoice and receiving branch.</p></div>
           <SearchableSelect label="Vendor" value={form.vendor} onChange={(vendorId) => setForm((current) => ({ ...current, vendor: vendorId }))} placeholder="Search vendors by name, phone, or email" disabled={Boolean(editingId)} options={vendors.map((vendor) => ({ value: vendor._id, label: vendor.name, description: [vendor.phone, vendor.email].filter(Boolean).join(" · ") }))} />
@@ -308,7 +308,7 @@ const AdminPurchaseEntry = () => {
             <label className="text-sm font-medium text-slate-700">Discount amount<input type="number" min="0" step="0.01" value={form.discount} onChange={updateField("discount")} className="mt-2 h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
           </div>
           <section aria-label="Purchase invoice item grid" className="overflow-hidden rounded-xl border border-slate-200">
-            <div className="flex flex-col gap-2 border-b border-slate-200 bg-sky-50/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 border-b border-sky-100 bg-sky-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div><h3 className="text-sm font-semibold text-slate-900">Invoice items</h3><p className="mt-0.5 text-xs text-slate-500">Add products above, then adjust batch, quantity, and pricing in the grid.</p></div>
               <div className="flex items-center gap-3 text-xs"><span className="font-medium text-slate-500">{purchaseItems.length} {purchaseItems.length === 1 ? "line" : "lines"} added</span>{purchaseItems.length > 0 && <button type="button" onClick={() => setPurchaseItems([])} disabled={saving} className="font-semibold text-slate-500 hover:text-red-600 disabled:opacity-50">Clear lines</button>}</div>
             </div>
