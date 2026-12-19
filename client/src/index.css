@@ -207,6 +207,61 @@ textarea:focus {
   border-color: #6ee7b7;
 }
 
+.admin-dark [class~="bg-white"],
+.admin-dark [class~="bg-slate-50"],
+.admin-dark [class~="bg-slate-50/60"],
+.admin-dark [class~="bg-slate-50/70"],
+.admin-dark [class~="bg-slate-100"],
+.admin-dark [class~="bg-slate-200"],
+.admin-dark [class~="bg-gray-50"],
+.admin-dark [class~="bg-gray-100"] {
+  background-color: #1f2937 !important;
+}
+
+.admin-dark [class*="bg-gradient-to-"] {
+  background-color: #1f2937 !important;
+  background-image: none !important;
+}
+
+.admin-dark [class*="border-slate-"],
+.admin-dark [class*="border-gray-"] {
+  border-color: #374151 !important;
+}
+
+.admin-dark [class~="text-slate-900"],
+.admin-dark [class~="text-slate-800"],
+.admin-dark [class~="text-slate-700"],
+.admin-dark [class~="text-gray-900"],
+.admin-dark [class~="text-gray-800"],
+.admin-dark [class~="text-gray-700"] {
+  color: #f3f4f6 !important;
+}
+
+.admin-dark [class~="text-slate-600"],
+.admin-dark [class~="text-slate-500"],
+.admin-dark [class~="text-slate-400"],
+.admin-dark [class~="text-gray-600"],
+.admin-dark [class~="text-gray-500"],
+.admin-dark [class~="text-gray-400"] {
+  color: #9ca3af !important;
+}
+
+.admin-dark [class*="hover:bg-slate-50"]:hover,
+.admin-dark [class*="hover:bg-slate-100"]:hover,
+.admin-dark [class*="hover:bg-gray-50"]:hover,
+.admin-dark [class*="hover:bg-gray-100"]:hover {
+  background-color: #374151 !important;
+}
+
+.admin-dark main table {
+  color: #e5e7eb;
+}
+
+.admin-dark main thead:not([class*="bg-sky-800"]):not([class*="bg-emerald-800"]) {
+  background-color: #111827;
+  color: #9ca3af;
+}
+
 .admin-dark .transaction-workspace {
   color-scheme: dark;
   color: #e2e8f0;
