@@ -3,7 +3,7 @@ import { ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useStore } from "../context/storeContext";
 import { signIn } from "../utils/auth";
-import { tenantHeaders } from "../utils/tenant";
+import { clearStoredTenantSelection, tenantHeaders } from "../utils/tenant";
 
 const API_URL = import.meta.env.VITE_API_URL || "";
 const staffRoles = ["admin", "manager", "user"];
@@ -27,6 +27,17 @@ const AdminLogin = () => {
     let active = true;
     fetch(`${API_URL}/api/auth/me`, { credentials: "include" })
       .then(async (response) => {
+        if (response.status === 404) {
+          const result = await response.json().catch(() => null);
+          const searchParams = new URLSearchParams(window.location.search);
+          if (
+            active && result?.message === "This store is not available. Check the store address or contact support."
+            && !searchParams.has("store")
+            && !searchParams.has("tenant")
+            && !import.meta.env.VITE_TENANT_ID
+          ) clearStoredTenantSelection();
+          return null;
+        }
         if (!response.ok) return null;
         const result = await response.json();
         return result.user || null;
