@@ -6,7 +6,11 @@ const encodeCredential = (value) => encodeURIComponent(value).replace(/[!'()*]/g
 ));
 
 const buildTenantAtlasUri = ({ server, username, password, databaseName }) => {
-  const host = server.trim().toLowerCase();
+  const host = server
+    .trim()
+    .replace(/^mongodb(?:\+srv)?:\/\//i, "")
+    .replace(/\/.*$/, "")
+    .toLowerCase();
   if (!/^[a-z0-9.-]+$/.test(host)) {
     throw new Error("Enter the MongoDB Atlas server host, such as cluster0.example.mongodb.net.");
   }

@@ -18,10 +18,22 @@ const { buildTenantAtlasUri, encryptTenantUri } = require("../utils/tenantDataba
 
 const router = express.Router();
 const databaseSetupSchema = z.object({
-  server: z.string().trim().min(1).max(253),
-  username: z.string().min(1).max(128),
-  password: z.string().min(1).max(256),
-  databaseName: z.string().trim().regex(/^[a-zA-Z0-9_-]{1,63}$/),
+  server: z.string("Enter the MongoDB Atlas server host.")
+    .trim()
+    .min(1, "Enter the MongoDB Atlas server host.")
+    .max(253, "The MongoDB Atlas server host is too long."),
+  username: z.string("Enter the MongoDB database username.")
+    .trim()
+    .min(1, "Enter the MongoDB database username.")
+    .max(128, "The MongoDB database username is too long."),
+  password: z.string("Enter the MongoDB database password.")
+    .min(1, "Enter the MongoDB database password.")
+    .max(256, "The MongoDB database password is too long."),
+  databaseName: z.string("Enter the MongoDB database name.")
+    .trim()
+    .min(1, "Enter the MongoDB database name.")
+    .regex(/^[a-zA-Z0-9_-]{1,63}$/, "Use a database name containing only letters, numbers, underscores, or hyphen (maximum 63 characters).")
+    .max(63, "The MongoDB database name must be 63 characters or fewer."),
 });
 const databaseSetupInProgress = new Set();
 
