@@ -10,12 +10,20 @@ import { useStore } from "../../context/storeContext";
 import { apiUrl } from "../../utils/api";
 import InstallAppButton from "../layout/InstallAppButton";
 
+const navigationSections = [
+  { id: "dashboard", label: "Dashboard" },
+  { id: "transactions", label: "Transactions" },
+  { id: "masters", label: "Masters" },
+  { id: "reports", label: "Reports & analytics" },
+  { id: "tools", label: "More" },
+];
+
 const AdminLayout = () => {
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [expandedMenu, setExpandedMenu] = useState(() => {
     const path = location.pathname;
-    if (path === "/admin/reports" || path.startsWith("/admin/reports/") || path === "/admin/sales-transactions") return "/admin/reports";
+    if (path === "/admin/reports" || path.startsWith("/admin/reports/")) return "/admin/reports";
     if (["/admin/sales-return", "/admin/replacements", "/admin/purchase-return"].includes(path)) return "/admin/transaction-returns";
     if (path.startsWith("/admin/store/") || ["/admin/store", "/admin/stores", "/admin/testimonials", "/admin/hero-slider"].includes(path)) return "/admin/store";
     return "";
@@ -153,6 +161,12 @@ const AdminLayout = () => {
   };
   const hasMenuAccess = (item) => hasOwnMenuAccess(item) || Boolean(item.children?.some(hasOwnMenuAccess));
   const visibleNavigation = adminUser.subscription?.active ? adminNavigation.filter(hasMenuAccess) : [];
+  const visibleNavigationSections = navigationSections
+    .map((section) => ({
+      ...section,
+      items: visibleNavigation.filter((item) => (item.section || "tools") === section.id),
+    }))
+    .filter((section) => section.items.length > 0);
   const visibleSecondaryNavigation = adminSecondaryNavigation.filter((item) => (
     hasMenuAccess(item) && (adminUser.subscription?.active || item.to === "/admin/subscription-registration")
   ));
@@ -263,8 +277,14 @@ const AdminLayout = () => {
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-6">
-          <p className="px-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Workspace</p>
-          <nav className="mt-3 space-y-1">{visibleNavigation.map(renderNavItem)}</nav>
+          <div className="space-y-6">
+            {visibleNavigationSections.map((section) => (
+              <section key={section.id} aria-label={section.label}>
+                <p className="px-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">{section.label}</p>
+                <nav aria-label={section.label} className="mt-2 space-y-1">{section.items.map(renderNavItem)}</nav>
+              </section>
+            ))}
+          </div>
           <p className="mt-8 px-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Configuration</p>
           <nav className="mt-3 space-y-1">{visibleSecondaryNavigation.map(renderNavItem)}</nav>
         </div>
