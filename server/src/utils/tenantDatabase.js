@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const crypto = require("crypto");
 const Tenant = require("../models/Tenant");
 const PendingTenantRegistration = require("../models/PendingTenantRegistration");
+const { ensurePurchaseDetailIndexes } = require("./purchaseDetailIndexes");
 
 const tenantContext = new AsyncLocalStorage();
 let tenantRootConnection;
@@ -105,9 +106,11 @@ const runWithTenant = async (tenant, callback) => {
   let initialization = initializedDatabases.get(tenant.tenantId);
   if (!initialization) {
     initialization = Promise.resolve().then(async () => {
+      await ensurePurchaseDetailIndexes(connection);
       const modelNames = mongoose.connection.modelNames();
       const models = modelNames.map((name) => getTenantModelForConnection(connection, name));
       await Promise.all(models.map((model) => model.init()));
+      if (connection.models.PurchaseDtl) await connection.models.PurchaseDtl.createIndexes();
     });
     initializedDatabases.set(tenant.tenantId, initialization);
     initialization.catch(() => initializedDatabases.delete(tenant.tenantId));

@@ -30,6 +30,7 @@ const samePurchaseInvoiceHeader = (items) => {
 
 const purchaseDetailFields = (purchase, purchaseTrnId = valueId(purchase.purchaseTrn)) => ({
   purchaseTrn: purchaseTrnId,
+  documentType: purchase.documentType || "Purchase Invoice",
   purchase: valueId(purchase._id),
   product: valueId(purchase.product),
   productName: purchase.productName,
@@ -86,6 +87,8 @@ const createPurchaseTransaction = async (data, invoiceGroupId) => {
   const purchaseTrn = await PurchaseTrn.create({
     invoiceNumber: await getNextTransactionNumber("Purchase Invoice", locationId, data.purchaseDate),
     invoiceGroupId,
+    documentType: "Purchase Invoice",
+    sourceDocument: data.sourceDocument,
     vendor: valueId(data.vendor),
     vendorInvoiceNumber: data.vendorInvoiceNumber || "",
     referenceNumber: data.referenceNumber || "",

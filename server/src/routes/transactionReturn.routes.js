@@ -7,6 +7,7 @@ const TransactionReturn = require("../models/TransactionReturn");
 const Vendor = require("../models/Vendor");
 const StoreLocation = require("../models/StoreLocation");
 const { getNextTransactionNumber } = require("../utils/transactionSeries");
+const { createReturnLedger } = require("../utils/transactionLedger");
 
 const router = express.Router();
 const entryTypes = ["Sales Return", "Replacement", "Purchase Return"];
@@ -241,6 +242,7 @@ router.post("/", async (request, response, next) => {
     let vendor;
     let vendorBalanceChange = 0;
     let returnData;
+    let entry;
     try {
       if (data.type === "Purchase Return") {
         let purchases;
@@ -302,6 +304,7 @@ router.post("/", async (request, response, next) => {
           sourceEntryNo: purchases[0].vendorInvoiceNumber || purchases[0].invoiceNumber,
           sourcePurchases: sourcePurchaseIds,
           originalInvoiceDate: purchases[0].purchaseDate,
+          vendor: vendor?._id,
           partyName: vendor.name,
           location: purchases[0].location?._id || assignedLocation?._id || defaultLocation?._id,
           items,
@@ -360,6 +363,7 @@ router.post("/", async (request, response, next) => {
           sourceEntryId: sale._id.toString(),
           sourceEntryNo: sale.invoiceNumber,
           sourceSale: sale._id,
+          customer: sale.customer?._id || sale.customer,
           originalInvoiceDate: sale.createdAt,
           partyName: sale.customer?.name || sale.customerName || "Walk-in Customer",
           location: saleLocationId,
@@ -388,9 +392,11 @@ router.post("/", async (request, response, next) => {
       }
 
       const returnNumber = await entryNumber(data.type === "Purchase Return" ? "Purchase Return" : data.type, returnData.location, data.invoiceDate);
-      const entry = await TransactionReturn.create({ returnNumber, ...returnData });
+      entry = await TransactionReturn.create({ returnNumber, ...returnData });
+      await createReturnLedger(entry);
       response.status(201).json({ success: true, data: entry });
     } catch (error) {
+      if (entry) await TransactionReturn.deleteOne({ _id: entry._id });
       for (const change of changes.reverse()) {
         try {
           if (change.kind === "purchase") await adjustPurchaseQuantity(change.id, change.delta);

@@ -23,6 +23,8 @@ const transactionReturnSchema = new mongoose.Schema({
   sourceSale: { type: mongoose.Schema.Types.ObjectId, ref: "PosSale" },
   sourcePurchases: [{ type: mongoose.Schema.Types.ObjectId, ref: "Purchase" }],
   originalInvoiceDate: { type: Date },
+  vendor: { type: mongoose.Schema.Types.ObjectId, ref: "Vendor" },
+  customer: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   partyName: { type: String, trim: true, default: "" },
   reason: { type: String, trim: true, maxlength: 500, default: "" },
   location: { type: mongoose.Schema.Types.ObjectId, ref: "StoreLocation" },

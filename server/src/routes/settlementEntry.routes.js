@@ -69,8 +69,14 @@ router.get("/invoices", async (request, response, next) => {
       if (request.query.party) filter.vendor = request.query.party;
       const purchases = await Purchase.find(filter);
       await ensurePurchaseTransactions(purchases.filter((purchase) => !purchase.purchaseTrn));
-      const invoiceFilter = { ...locationFilter(location), total: { $gt: 0 } };
-      if (request.query.party) invoiceFilter.vendor = request.query.party;
+      const invoiceFilter = {
+        $and: [
+          locationFilter(location),
+          { $or: [{ documentType: "Purchase Invoice" }, { documentType: { $exists: false } }] },
+          { total: { $gt: 0 } },
+          ...(request.query.party ? [{ vendor: request.query.party }] : []),
+        ],
+      };
       const invoices = await PurchaseTrn.find(invoiceFilter)
         .populate("vendor", "name")
         .populate("location", "name")
@@ -158,7 +164,10 @@ router.post("/", async (request, response, next) => {
       const invoices = await PurchaseTrn.find({
         _id: { $in: invoiceIds },
         vendor: data.vendor,
-        ...locationFilter(location),
+        $and: [
+          locationFilter(location),
+          { $or: [{ documentType: "Purchase Invoice" }, { documentType: { $exists: false } }] },
+        ],
       }).lean();
       if (invoices.length !== invoiceIds.length) throw fail("A selected purchase invoice was not found for this vendor and location.", 404);
       const purchases = await Purchase.find({ purchaseTrn: { $in: invoiceIds } });

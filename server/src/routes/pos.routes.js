@@ -8,6 +8,7 @@ const Purchase = require("../models/Purchase");
 const StoreLocation = require("../models/StoreLocation");
 const User = require("../models/User");
 const { getNextTransactionNumber } = require("../utils/transactionSeries");
+const { createSalesInvoiceLedger } = require("../utils/transactionLedger");
 
 const router = express.Router();
 const fulfillmentSchema = z.object({
@@ -243,6 +244,17 @@ router.post("/orders/:orderId/invoice", async (request, response, next) => {
       await PosSale.deleteOne({ _id: sale._id });
       return response.status(409).json({ success: false, message: "This order changed while creating its invoice. Refresh the customer orders and try again." });
     }
+    try {
+      await createSalesInvoiceLedger(sale);
+    } catch (error) {
+      await rollbackStock();
+      await Order.updateOne(
+        { _id: order._id, posInvoiceNumber: invoiceNumber },
+        { $set: { status: "Processing", posInvoiceNumber: "" }, $unset: { shippedAt: 1 } },
+      );
+      await PosSale.deleteOne({ _id: sale._id });
+      throw error;
+    }
     await sale.populate("location", "name city");
     response.status(201).json({ success: true, data: sale, order: shippedOrder, message: `Invoice ${invoiceNumber} created and order marked Shipped. Stock was already deducted when the customer placed the order.` });
   } catch (error) { next(error); }
@@ -457,6 +469,16 @@ router.post("/sales", async (request, response, next) => {
         }
         variantStockChanged.push({ productId: item.productId, variantName: purchase.variant, locationId: location._id, quantity: requiredQuantity });
       }
+    } catch (error) {
+      await rollbackVariantStock();
+      await rollbackBatchStock();
+      await rollbackStock();
+      await PosSale.findByIdAndDelete(sale._id);
+      throw error;
+    }
+
+    try {
+      await createSalesInvoiceLedger(sale);
     } catch (error) {
       await rollbackVariantStock();
       await rollbackBatchStock();

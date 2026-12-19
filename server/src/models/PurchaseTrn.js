@@ -5,6 +5,22 @@ const purchaseTrnSchema = new mongoose.Schema(
   {
     invoiceNumber: { type: String, required: true, unique: true, trim: true },
     invoiceGroupId: { type: String, required: true, unique: true, trim: true },
+    documentType: {
+      type: String,
+      enum: ["Purchase Invoice", "Purchase Order", "Purchase Challan", "Purchase Return"],
+      default: "Purchase Invoice",
+      index: true,
+    },
+    transactionDocument: { type: mongoose.Schema.Types.ObjectId, ref: "TransactionDocument", unique: true, sparse: true },
+    transactionReturn: { type: mongoose.Schema.Types.ObjectId, ref: "TransactionReturn", unique: true, sparse: true },
+    sourceDocument: { type: mongoose.Schema.Types.ObjectId, ref: "TransactionDocument" },
+    convertedDocument: { type: mongoose.Schema.Types.ObjectId, ref: "TransactionDocument" },
+    invoice: { type: mongoose.Schema.Types.ObjectId },
+    invoiceModel: { type: String, enum: ["PurchaseTrn", "SalesTrn"] },
+    status: {
+      type: String,
+      enum: ["Open", "Challan created", "Posted", "Fulfilled", "Invoiced", "Completed", "Cancelled"],
+    },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: "Vendor", required: true },
     vendorInvoiceNumber: { type: String, trim: true, default: "" },
     referenceNumber: { type: String, trim: true, default: "" },

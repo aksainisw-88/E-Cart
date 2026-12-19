@@ -7,6 +7,7 @@ const Product = require("../models/Product");
 const Purchase = require("../models/Purchase");
 const PurchaseDtl = require("../models/PurchaseDtl");
 const PurchaseTrn = require("../models/PurchaseTrn");
+const SalesTrn = require("../models/SalesTrn");
 const StoreLocation = require("../models/StoreLocation");
 const TransactionDocument = require("../models/TransactionDocument");
 const User = require("../models/User");
@@ -16,6 +17,12 @@ const {
   purchaseDetailFields,
   recalculatePurchaseTransaction,
 } = require("../utils/purchaseTransactions");
+const {
+  createPurchaseDocumentLedger,
+  createSalesDocumentLedger,
+  createSalesInvoiceLedger,
+  updateTransactionDocumentLedger,
+} = require("../utils/transactionLedger");
 const { getNextTransactionNumber } = require("../utils/transactionSeries");
 
 const router = express.Router();
@@ -190,6 +197,13 @@ router.post("/", async (request, response, next) => {
     await assertDocumentPermission(request, parsed.data.documentType);
     const location = await assignedLocation(request, parsed.data.location);
     const document = await buildDocument(parsed.data, location, request.user.id);
+    try {
+      if (isPurchase(document.documentType)) await createPurchaseDocumentLedger(document);
+      else await createSalesDocumentLedger(document);
+    } catch (error) {
+      await document.deleteOne();
+      throw error;
+    }
     response.status(201).json({ success: true, data: document });
   } catch (error) { next(error); }
 });
@@ -231,9 +245,17 @@ router.post("/:id/convert-to-challan", async (request, response, next) => {
       sourceDocument: source._id,
       createdBy: request.user.id,
     });
+    try {
+      if (isPurchase(challan.documentType)) await createPurchaseDocumentLedger(challan);
+      else await createSalesDocumentLedger(challan);
+    } catch (error) {
+      await challan.deleteOne();
+      throw error;
+    }
     source.convertedDocument = challan._id;
     source.status = "Challan created";
     await source.save();
+    await updateTransactionDocumentLedger(source, { status: source.status, convertedDocument: challan._id });
     response.status(201).json({ success: true, data: challan });
   } catch (error) { next(error); }
 });
@@ -361,8 +383,13 @@ router.post("/:id/post", async (request, response, next) => {
     }
     document.status = "Posted";
     await document.save();
+    await updateTransactionDocumentLedger(document, { status: document.status });
     if (document.sourceDocument) {
       await TransactionDocument.findByIdAndUpdate(document.sourceDocument, { $set: { status: "Fulfilled" } });
+      await updateTransactionDocumentLedger(
+        await TransactionDocument.findById(document.sourceDocument),
+        { status: "Fulfilled" },
+      );
     }
     response.json({ success: true, data: document });
   } catch (error) { next(error); }
@@ -384,6 +411,7 @@ router.post("/:id/invoice", async (request, response, next) => {
         vendor: document.vendor,
         vendorInvoiceNumber: request.body.vendorInvoiceNumber || document.vendorInvoiceNumber || "",
         referenceNumber: document.documentNumber,
+        sourceDocument: document._id,
         location: document.location,
         purchaseDate: request.body.purchaseDate ? new Date(request.body.purchaseDate) : new Date(),
       }, invoiceGroupId);
@@ -481,11 +509,25 @@ router.post("/:id/invoice", async (request, response, next) => {
         paymentMode: "Credit",
         paymentStatus: "Pending",
       });
+      try {
+        await createSalesInvoiceLedger(sale, document._id);
+      } catch (error) {
+        await PosSale.deleteOne({ _id: sale._id });
+        throw error;
+      }
       document.invoice = sale._id;
       document.invoiceModel = "PosSale";
     }
     document.status = "Invoiced";
     await document.save();
+    const invoiceLedger = document.invoiceModel === "PurchaseTrn"
+      ? document.invoice
+      : await SalesTrn.findOne({ posSale: document.invoice }).select("_id").lean();
+    await updateTransactionDocumentLedger(document, {
+      status: document.status,
+      invoice: invoiceLedger?._id || invoiceLedger,
+      invoiceModel: document.invoiceModel === "PurchaseTrn" ? "PurchaseTrn" : "SalesTrn",
+    });
     const invoice = document.invoiceModel === "PurchaseTrn"
       ? await PurchaseTrn.findById(document.invoice)
       : await PosSale.findById(document.invoice);
