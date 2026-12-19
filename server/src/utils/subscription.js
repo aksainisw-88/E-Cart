@@ -4,13 +4,21 @@ const crypto = require("crypto");
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-const addBillingPeriod = (dateString, billingInterval = "yearly") => {
+const legacyBillingDays = (billingInterval = "yearly") => billingInterval === "monthly" ? 30 : 365;
+
+const getBillingDays = (billingDays, billingInterval = "yearly") => (
+  Number.isInteger(billingDays) && billingDays > 0
+    ? billingDays
+    : legacyBillingDays(billingInterval)
+);
+
+const addBillingPeriod = (dateString, billingPeriod = 365) => {
   const date = new Date(`${dateString}T00:00:00.000Z`);
-  const monthOffset = billingInterval === "monthly" ? 1 : 12;
-  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + monthOffset, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  target.setUTCDate(Math.min(date.getUTCDate(), lastDay));
-  return target.toISOString().slice(0, 10);
+  const days = typeof billingPeriod === "number"
+    ? billingPeriod
+    : legacyBillingDays(billingPeriod);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 };
 
 const getSubscriptionForUser = async (user) => {
@@ -56,4 +64,4 @@ const getSubscriptionForUser = async (user) => {
   };
 };
 
-module.exports = { addBillingPeriod, getSubscriptionForUser, today };
+module.exports = { addBillingPeriod, getBillingDays, getSubscriptionForUser, today };

@@ -17,6 +17,7 @@ const subscriptionRequestSchema = new mongoose.Schema({
   theme: { type: String, trim: true, default: "" },
   plan: { type: String, trim: true, maxlength: 80, default: "Annual" },
   planId: { type: mongoose.Schema.Types.ObjectId, ref: "SubscriptionPlan", default: null },
+  billingDays: { type: Number, min: 1, max: 36500 },
   billingInterval: { type: String, enum: ["monthly", "yearly"], default: "yearly" },
   planPrice: { type: Number, min: 0, default: null },
   notes: { type: String, trim: true, maxlength: 500, default: "" },

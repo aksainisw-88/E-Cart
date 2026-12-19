@@ -6,6 +6,7 @@ const Lead = require("../models/Lead");
 const SubscriptionPlan = require("../models/SubscriptionPlan");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { requireSuperAdminDatabase } = require("../config/superAdminDatabase");
+const { getBillingDays } = require("../utils/subscription");
 const { sendLeadSignupInvitation } = require("../utils/email");
 
 const router = express.Router();
@@ -58,13 +59,14 @@ router.use(requireSuperAdminDatabase);
 router.get("/public/plans", async (request, response, next) => {
   try {
     const plans = await SubscriptionPlan.find({ active: true })
-      .select("name description billingInterval price featured")
+      .select("name description billingDays billingInterval price featured")
       .sort({ featured: -1, price: 1 })
       .lean();
     return response.json({ success: true, data: plans.map((plan) => ({
       id: plan._id.toString(),
       name: plan.name,
       description: plan.description,
+      billingDays: getBillingDays(plan.billingDays, plan.billingInterval),
       billingInterval: plan.billingInterval,
       price: plan.price,
       featured: plan.featured,

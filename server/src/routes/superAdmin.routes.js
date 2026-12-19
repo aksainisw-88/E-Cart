@@ -13,7 +13,7 @@ const SuperAdminPasswordReset = require("../models/SuperAdminPasswordReset");
 const { createTenantForSubscription } = require("../utils/tenantProvisioning");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { requireSuperAdminDatabase } = require("../config/superAdminDatabase");
-const { addBillingPeriod, today } = require("../utils/subscription");
+const { addBillingPeriod, getBillingDays, today } = require("../utils/subscription");
 const { isEmailConfigured, sendPasswordResetLink } = require("../utils/email");
 const Tenant = require("../models/Tenant");
 const PendingTenantRegistration = require("../models/PendingTenantRegistration");
@@ -52,15 +52,20 @@ const renewalSchema = z.object({
     context.addIssue({ code: "custom", path: ["paidNow"], message: "Payment cannot exceed the renewal amount." });
   }
 });
-const createPlanSchema = z.object({
+const planSchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(500).default(""),
-  billingInterval: z.enum(["monthly", "yearly"]),
+  billingDays: z.coerce.number().int().min(1).max(36500).optional(),
+  billingInterval: z.enum(["monthly", "yearly"]).optional(),
   price: z.coerce.number().min(0),
   active: z.boolean().default(true),
   featured: z.boolean().default(false),
 });
-const updatePlanSchema = createPlanSchema.partial().refine((value) => Object.keys(value).length > 0, {
+const createPlanSchema = planSchema.refine((value) => value.billingDays !== undefined || value.billingInterval !== undefined, {
+  message: "Enter the billing interval in days.",
+  path: ["billingDays"],
+});
+const updatePlanSchema = planSchema.partial().refine((value) => Object.keys(value).length > 0, {
   message: "Update at least one plan field.",
 });
 const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
@@ -72,7 +77,8 @@ const updateSubscriptionSchema = z.object({
   business: z.string().trim().min(2).max(120),
   phone: z.string().trim().max(30),
   plan: z.string().trim().min(1).max(80),
-  billingInterval: z.enum(["monthly", "yearly"]),
+  billingDays: z.coerce.number().int().min(1).max(36500).optional(),
+  billingInterval: z.enum(["monthly", "yearly"]).optional(),
   amount: z.coerce.number().min(0),
   paid: z.coerce.number().min(0),
   validFrom: isoDateSchema,
@@ -83,6 +89,9 @@ const updateSubscriptionSchema = z.object({
   }
   if (value.validTill < value.validFrom) {
     context.addIssue({ code: "custom", path: ["validTill"], message: "Valid until date must be on or after the valid from date." });
+  }
+  if (value.billingDays === undefined && value.billingInterval === undefined) {
+    context.addIssue({ code: "custom", path: ["billingDays"], message: "Enter the billing interval in days." });
   }
 });
 const createBusinessSegmentSchema = z.object({
@@ -115,6 +124,7 @@ const publicSubscription = (subscription) => {
     paymentStatus: subscription.paymentStatus,
     status: subscription.status === "Active" && subscription.validTill < currentDate ? "Expired" : subscription.status,
     plan: subscription.plan,
+    billingDays: getBillingDays(subscription.billingDays, subscription.billingInterval),
     billingInterval: subscription.billingInterval || "yearly",
     history: subscription.history,
   };
@@ -123,6 +133,7 @@ const publicPlan = (plan) => ({
   id: plan._id.toString(),
   name: plan.name,
   description: plan.description,
+  billingDays: getBillingDays(plan.billingDays, plan.billingInterval),
   billingInterval: plan.billingInterval,
   price: plan.price,
   active: plan.active,
@@ -152,6 +163,7 @@ const publicSubscriptionRequest = (purchaseRequest) => ({
   theme: purchaseRequest.theme,
   plan: purchaseRequest.plan,
   planId: purchaseRequest.planId?.toString() || "",
+  billingDays: getBillingDays(purchaseRequest.billingDays, purchaseRequest.billingInterval),
   billingInterval: purchaseRequest.billingInterval || "yearly",
   planPrice: purchaseRequest.planPrice,
   notes: purchaseRequest.notes,
@@ -352,13 +364,18 @@ router.post("/plans", async (request, response, next) => {
   try {
     const parsed = createPlanSchema.safeParse(request.body);
     if (!parsed.success) return response.status(400).json({ success: false, message: parsed.error.issues[0]?.message || "Check the plan details." });
+    const billingDays = getBillingDays(parsed.data.billingDays, parsed.data.billingInterval);
     const plan = await SubscriptionPlan.create({
       ...parsed.data,
+      billingDays,
+      billingInterval: parsed.data.billingDays !== undefined
+        ? billingDays === 30 ? "monthly" : "yearly"
+        : parsed.data.billingInterval || "yearly",
       nameKey: parsed.data.name.toLowerCase(),
     });
     return response.status(201).json({ success: true, data: publicPlan(plan) });
   } catch (error) {
-    if (error.code === 11000) return response.status(409).json({ success: false, message: "A plan with this name and billing interval already exists." });
+    if (error.code === 11000) return response.status(409).json({ success: false, message: "A plan with this name and billing duration already exists." });
     return next(error);
   }
 });
@@ -368,12 +385,17 @@ router.patch("/plans/:id", async (request, response, next) => {
     const parsed = updatePlanSchema.safeParse(request.body);
     if (!parsed.success) return response.status(400).json({ success: false, message: parsed.error.issues[0]?.message || "Check the plan details." });
     const updates = { ...parsed.data };
+    if (updates.billingDays !== undefined) {
+      updates.billingInterval = updates.billingDays === 30 ? "monthly" : "yearly";
+    } else if (updates.billingInterval) {
+      updates.billingDays = getBillingDays(undefined, updates.billingInterval);
+    }
     if (updates.name) updates.nameKey = updates.name.toLowerCase();
     const plan = await SubscriptionPlan.findByIdAndUpdate(request.params.id, updates, { new: true, runValidators: true });
     if (!plan) return response.status(404).json({ success: false, message: "Subscription plan not found." });
     return response.json({ success: true, data: publicPlan(plan) });
   } catch (error) {
-    if (error.code === 11000) return response.status(409).json({ success: false, message: "A plan with this name and billing interval already exists." });
+    if (error.code === 11000) return response.status(409).json({ success: false, message: "A plan with this name and billing duration already exists." });
     return next(error);
   }
 });
@@ -443,8 +465,9 @@ router.post("/requests/:id/approve", async (request, response, next) => {
     }
 
     const currentDate = today();
-    const billingInterval = purchaseRequest.billingInterval || "yearly";
-    const validTillDate = addBillingPeriod(currentDate, billingInterval);
+    const billingDays = getBillingDays(purchaseRequest.billingDays, purchaseRequest.billingInterval);
+    const billingInterval = purchaseRequest.billingInterval || (billingDays === 30 ? "monthly" : "yearly");
+    const validTillDate = addBillingPeriod(currentDate, billingDays);
     const credentials = makeCredentials();
     const { amount, paidNow } = parsed.data;
     const paymentStatus = paidNow >= amount ? "Paid" : paidNow > 0 ? "Partial" : "Unpaid";
@@ -454,6 +477,7 @@ router.post("/requests/:id/approve", async (request, response, next) => {
       email: purchaseRequest.email,
       phone: purchaseRequest.phone,
       plan: purchaseRequest.plan,
+      billingDays,
       billingInterval,
       amount,
       paid: paidNow,
@@ -532,12 +556,15 @@ router.post("/subscriptions", async (request, response, next) => {
     }
 
     const currentDate = today();
-    const validTillDate = addBillingPeriod(currentDate, "yearly");
+    const billingDays = 365;
+    const validTillDate = addBillingPeriod(currentDate, billingDays);
     const credentials = makeCredentials();
     const paymentStatus = data.paid >= data.amount ? "Paid" : data.paid > 0 ? "Partial" : "Unpaid";
     subscription = await Subscription.create({
       ...data,
       email,
+      billingDays,
+      billingInterval: "yearly",
       ...credentials,
       licenseKeyHash: crypto.createHash("sha256").update(credentials.licenseKey).digest("hex"),
       registeredAt: currentDate,
@@ -610,7 +637,13 @@ router.patch("/subscriptions/:id", async (request, response, next) => {
       : parsed.data.paid > 0 ? "Partial" : "Unpaid";
     const paidDelta = parsed.data.paid - subscription.paid;
     const financialDetailsChanged = parsed.data.amount !== subscription.amount || paidDelta !== 0;
-    Object.assign(subscription, parsed.data, { paymentStatus });
+    const updates = {
+      ...parsed.data,
+      billingDays: getBillingDays(parsed.data.billingDays, parsed.data.billingInterval),
+    };
+    updates.billingInterval = parsed.data.billingInterval
+      || (updates.billingDays === 30 ? "monthly" : "yearly");
+    Object.assign(subscription, updates, { paymentStatus });
     if (financialDetailsChanged) {
       subscription.history.push({
         date: today(),
@@ -654,8 +687,9 @@ router.post("/subscriptions/:id/renew", async (request, response, next) => {
 
     const currentDate = today();
     const startDate = subscription.validTill >= currentDate ? subscription.validTill : currentDate;
-    const billingInterval = subscription.billingInterval || "yearly";
-    const validTill = addBillingPeriod(startDate, billingInterval);
+    const billingDays = getBillingDays(subscription.billingDays, subscription.billingInterval);
+    const validTill = addBillingPeriod(startDate, billingDays);
+    subscription.billingDays = billingDays;
     const paymentStatus = parsed.data.paidNow >= parsed.data.amount ? "Paid" : parsed.data.paidNow > 0 ? "Partial" : "Unpaid";
     subscription.validFrom = startDate;
     subscription.validTill = validTill;

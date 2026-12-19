@@ -8,6 +8,10 @@ const subscriptionPrice = (amount) => new Intl.NumberFormat("en-IN", {
   currency: "INR",
   maximumFractionDigits: 0,
 }).format(Number(amount) || 0);
+const billingDuration = (days, interval) => {
+  const duration = days || (interval === "monthly" ? 30 : 365);
+  return `${duration} day${duration === 1 ? "" : "s"}`;
+};
 const preferenceKey = "e-mart-admin-preferences";
 const defaultPreferences = { emailNotifications: true, orderAlerts: true, compactTables: false };
 const readPreferences = () => {
@@ -403,7 +407,7 @@ const AdminSettings = () => {
         {purchaseRequest?.status === "Pending" || purchaseRequest?.status === "Processing" ? (
           <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-semibold">Request {purchaseRequest.status === "Pending" ? "submitted" : "being processed"}</p>
-            <p className="mt-1">Your {purchaseRequest.plan} ({purchaseRequest.billingInterval || "yearly"}) subscription request was received on {purchaseRequest.requestedAt}. The platform administrator will review it and issue your registration number and license key.</p>
+            <p className="mt-1">Your {purchaseRequest.plan} ({billingDuration(purchaseRequest.billingDays, purchaseRequest.billingInterval)}) subscription request was received on {purchaseRequest.requestedAt}. The platform administrator will review it and issue your registration number and license key.</p>
           </div>
         ) : purchaseRequest?.status === "Approved" ? (
           <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
@@ -426,7 +430,7 @@ const AdminSettings = () => {
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
                   {plans.map((plan) => (
                     <button key={plan.id} type="button" aria-pressed={selectedPlanId === plan.id} onClick={() => setSelectedPlanId(plan.id)} className={`rounded-xl border p-4 text-left transition ${selectedPlanId === plan.id ? "border-primary bg-indigo-50/50 ring-1 ring-primary" : "border-slate-200 bg-white hover:border-slate-300"}`}>
-                      <span className="flex items-start justify-between gap-3"><span><strong className="text-slate-900">{plan.name}</strong>{plan.featured && <span className="ml-2 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-semibold text-indigo-700">Featured</span>}</span><span className="text-right font-semibold text-slate-900">{subscriptionPrice(plan.price)}<small className="block font-normal text-slate-500">per {plan.billingInterval === "monthly" ? "month" : "year"}</small></span></span>
+                      <span className="flex items-start justify-between gap-3"><span><strong className="text-slate-900">{plan.name}</strong>{plan.featured && <span className="ml-2 rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-semibold text-indigo-700">Featured</span>}</span><span className="text-right font-semibold text-slate-900">{subscriptionPrice(plan.price)}<small className="block font-normal text-slate-500">per {billingDuration(plan.billingDays, plan.billingInterval)}</small></span></span>
                       {plan.description && <span className="mt-2 block text-sm leading-5 text-slate-600">{plan.description}</span>}
                     </button>
                   ))}

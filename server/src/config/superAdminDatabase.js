@@ -39,6 +39,24 @@ const connectSuperAdminDatabase = async (uri) => {
     const exists = await connection.db.listCollections({ name }, { nameOnly: true }).hasNext();
     if (!exists) await model.createCollection();
   }
+  for (const model of [SubscriptionPlan, Subscription, SubscriptionRequest]) {
+    await model.updateMany(
+      { billingDays: { $exists: false }, billingInterval: "monthly" },
+      { $set: { billingDays: 30 } },
+    );
+    await model.updateMany({ billingDays: { $exists: false } }, { $set: { billingDays: 365 } });
+  }
+  const planIndexes = await SubscriptionPlan.collection.indexes();
+  for (const index of planIndexes) {
+    if (
+      index.unique
+      && Object.keys(index.key).length === 2
+      && index.key.nameKey === 1
+      && index.key.billingInterval === 1
+    ) {
+      await SubscriptionPlan.collection.dropIndex(index.name);
+    }
+  }
   await Promise.all([
     SuperAdmin.createIndexes(),
     SuperAdminPasswordReset.createIndexes(),

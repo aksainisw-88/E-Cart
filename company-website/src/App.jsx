@@ -25,6 +25,10 @@ import {
 
 const API_URL = import.meta.env.VITE_API_URL || "";
 const CLIENT_URL = (import.meta.env.VITE_CLIENT_URL || "https://e-cart-client-gamma.vercel.app").replace(/\/+$/, "");
+const billingDuration = (days, interval) => {
+  const duration = days || (interval === "monthly" ? 30 : 365);
+  return `${duration} day${duration === 1 ? "" : "s"}`;
+};
 const businessTypes = ["E-Commerce", "Pharmacy", "Supermart / Grocery", "Garments", "Other"];
 const marqueeItems = ["E-Commerce", "Pharmacy", "Grocery", "Garments", "Inventory", "Billing", "Orders", "Reports", "Delivery"];
 
@@ -528,7 +532,7 @@ function App() {
                   <h3>{plan.name}</h3>
                   <div className="price">
                     {money(plan.price)}
-                    <small> / {plan.billingInterval === "monthly" ? "month" : "year"}</small>
+                    <small> / {billingDuration(plan.billingDays, plan.billingInterval)}</small>
                   </div>
                   <p>{plan.description || "A subscription to help your business get started."}</p>
                   <ul>

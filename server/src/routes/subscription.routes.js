@@ -11,7 +11,7 @@ const PendingTenantRegistration = require("../models/PendingTenantRegistration")
 const Tenant = require("../models/Tenant");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const { requireSuperAdminDatabase } = require("../config/superAdminDatabase");
-const { getSubscriptionForUser, today } = require("../utils/subscription");
+const { getBillingDays, getSubscriptionForUser, today } = require("../utils/subscription");
 const { getClientDeploymentId } = require("../utils/clientCredentials");
 const { getCurrentTenantId } = require("../utils/tenantDatabase");
 
@@ -33,6 +33,7 @@ const publicPlan = (plan) => ({
   id: plan._id.toString(),
   name: plan.name,
   description: plan.description,
+  billingDays: getBillingDays(plan.billingDays, plan.billingInterval),
   billingInterval: plan.billingInterval,
   price: plan.price,
   featured: plan.featured,
@@ -52,6 +53,7 @@ const publicPurchaseRequest = (purchaseRequest) => ({
   theme: purchaseRequest.theme,
   plan: purchaseRequest.plan,
   planId: purchaseRequest.planId?.toString() || "",
+  billingDays: getBillingDays(purchaseRequest.billingDays, purchaseRequest.billingInterval),
   billingInterval: purchaseRequest.billingInterval,
   planPrice: purchaseRequest.planPrice,
   notes: purchaseRequest.notes,
@@ -127,6 +129,7 @@ router.post("/request", requireAuth, requireRole("admin"), async (request, respo
     let planDetails = {
       plan: parsed.data.plan,
       planId: null,
+      billingDays: 365,
       billingInterval: "yearly",
       planPrice: null,
     };
@@ -138,6 +141,7 @@ router.post("/request", requireAuth, requireRole("admin"), async (request, respo
       planDetails = {
         plan: plan.name,
         planId: plan._id,
+        billingDays: getBillingDays(plan.billingDays, plan.billingInterval),
         billingInterval: plan.billingInterval,
         planPrice: plan.price,
       };

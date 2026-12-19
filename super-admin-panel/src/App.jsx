@@ -90,13 +90,23 @@ const apiRequest = async (path, options = {}) => {
   return result;
 };
 
-const nextBillingPeriod = (date, billingInterval = "yearly") => {
+const getBillingDays = (billingDays, billingInterval = "yearly") => (
+  Number.isInteger(billingDays) && billingDays > 0
+    ? billingDays
+    : billingInterval === "monthly" ? 30 : 365
+);
+const billingDaysText = (billingDays, billingInterval) => {
+  const days = getBillingDays(billingDays, billingInterval);
+  return `${days} day${days === 1 ? "" : "s"}`;
+};
+
+const nextBillingPeriod = (date, billingDays = 365) => {
   const start = new Date(`${date}T00:00:00.000Z`);
-  const monthOffset = billingInterval === "monthly" ? 1 : 12;
-  const target = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + monthOffset, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  target.setUTCDate(Math.min(start.getUTCDate(), lastDay));
-  return target.toISOString().slice(0, 10);
+  const days = Number.isInteger(billingDays)
+    ? billingDays
+    : billingDays === "monthly" ? 30 : 365;
+  start.setUTCDate(start.getUTCDate() + days);
+  return start.toISOString().slice(0, 10);
 };
 
 function App() {
@@ -344,6 +354,7 @@ function App() {
         method: "PATCH",
         body: JSON.stringify({
           ...values,
+          billingDays: Number(values.billingDays),
           amount: Number(values.amount),
           paid: Number(values.paid),
         }),
@@ -850,7 +861,7 @@ function RequestsPage({ requests, decideRequest }) {
         {filtered.length === 0 ? <EmptyState title="No requests in this view" text="New registration requests will appear here." /> : <div className="request-cards">
           {filtered.map((request) => (
             <article className="request-card" key={request.id}>
-              <div className="request-card-main"><div className={`avatar request-avatar ${avatarColor(request.business)}`}>{request.business.slice(0, 1)}</div><div className="request-copy"><div className="request-title-line"><h3>{request.business}</h3><StatusBadge status={request.status} /></div><p>{request.name} <span>·</span> {request.plan} · {request.billingInterval || "yearly"}</p><div className="request-meta"><span><CalendarDays size={14} /> Received {shortDate(request.requestedAt)}</span><span><CreditCard size={14} /> {request.planPrice == null ? "Price to be set" : `Listed ${currency(request.planPrice)}`}</span></div>{(request.businessType || request.address) && <p className="request-registration-details">{request.businessType}{request.address ? ` · ${request.address}${request.city ? `, ${request.city}` : ""}` : ""}</p>}<p className="request-notes">{request.notes || "No additional details provided."}</p></div>{request.storeLogo && <img className="request-store-logo" src={`${API_URL}${request.storeLogo}`} alt={`${request.business} logo`} />}</div>
+              <div className="request-card-main"><div className={`avatar request-avatar ${avatarColor(request.business)}`}>{request.business.slice(0, 1)}</div><div className="request-copy"><div className="request-title-line"><h3>{request.business}</h3><StatusBadge status={request.status} /></div><p>{request.name} <span>·</span> {request.plan} · {billingDaysText(request.billingDays, request.billingInterval)}</p><div className="request-meta"><span><CalendarDays size={14} /> Received {shortDate(request.requestedAt)}</span><span><CreditCard size={14} /> {request.planPrice == null ? "Price to be set" : `Listed ${currency(request.planPrice)}`}</span></div>{(request.businessType || request.address) && <p className="request-registration-details">{request.businessType}{request.address ? ` · ${request.address}${request.city ? `, ${request.city}` : ""}` : ""}</p>}<p className="request-notes">{request.notes || "No additional details provided."}</p></div>{request.storeLogo && <img className="request-store-logo" src={`${API_URL}${request.storeLogo}`} alt={`${request.business} logo`} />}</div>
               <div className="request-contact"><span><small>ADMIN EMAIL</small>{request.email}</span>{request.storeEmail && <span><small>STORE EMAIL</small>{request.storeEmail}</span>}<span><small>OWNER PHONE</small>{request.ownerPhone || "—"}</span><span><small>STORE PHONE</small>{request.phone || "—"}</span></div>
               {request.status === "Pending" ? <div className="request-actions"><button className="button button-secondary button-small" onClick={() => decideRequest(request, "Rejected")}><XCircle size={15} /> Reject</button><button className="button button-success button-small" onClick={() => decideRequest(request, "Approved")}><Check size={15} /> Approve & issue license</button></div> : <div className="request-resolved"><CheckCircle2 size={16} /> Request {request.status.toLowerCase()}</div>}
             </article>
@@ -862,7 +873,7 @@ function RequestsPage({ requests, decideRequest }) {
 }
 
 function PlansPage({ plans, savePlan, togglePlan }) {
-  const emptyForm = { name: "", description: "", billingInterval: "yearly", price: "", active: true, featured: false };
+  const emptyForm = { name: "", description: "", billingDays: "365", price: "", active: true, featured: false };
   const [form, setForm] = useState(emptyForm);
   const [editingPlanId, setEditingPlanId] = useState("");
   const [saving, setSaving] = useState(false);
@@ -872,7 +883,7 @@ function PlansPage({ plans, savePlan, togglePlan }) {
     setForm({
       name: plan.name,
       description: plan.description || "",
-      billingInterval: plan.billingInterval,
+      billingDays: String(getBillingDays(plan.billingDays, plan.billingInterval)),
       price: String(plan.price),
       active: plan.active,
       featured: plan.featured,
@@ -885,7 +896,7 @@ function PlansPage({ plans, savePlan, togglePlan }) {
   const submit = async (event) => {
     event.preventDefault();
     setSaving(true);
-    const saved = await savePlan(editingPlanId, { ...form, price: Number(form.price) });
+    const saved = await savePlan(editingPlanId, { ...form, billingDays: Number(form.billingDays), price: Number(form.price) });
     setSaving(false);
     if (saved) cancelEdit();
   };
@@ -897,7 +908,7 @@ function PlansPage({ plans, savePlan, togglePlan }) {
         <div className="panel-header"><div><h2>{editingPlanId ? "Edit plan" : "Create a plan"}</h2><p>Prices are shown to customers and can be confirmed or edited when approving a request.</p></div></div>
         <form className="form-grid plan-form" onSubmit={submit}>
           <label>Plan name<input required minLength="2" maxLength="80" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. Growth" /></label>
-          <label>Billing interval<select required value={form.billingInterval} onChange={(event) => setForm((current) => ({ ...current, billingInterval: event.target.value }))}><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
+          <label>Billing interval (days)<input required type="number" min="1" max="36500" step="1" value={form.billingDays} onChange={(event) => setForm((current) => ({ ...current, billingDays: event.target.value }))} /></label>
           <label>Price (INR)<input required type="number" min="0" step="1" value={form.price} onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))} placeholder="e.g. 2500" /></label>
           <label className="plan-description-field">Description<textarea maxLength="500" rows="2" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} placeholder="Describe what's included in this plan." /></label>
           <label className="plan-checkbox"><input type="checkbox" checked={form.active} onChange={(event) => setForm((current) => ({ ...current, active: event.target.checked }))} /> Available to customers</label>
@@ -917,7 +928,7 @@ function PlansPage({ plans, savePlan, togglePlan }) {
                 <div className="plan-item-content">
                   <div className="plan-item-title"><h3>{plan.name}</h3>{plan.featured && <span className="plan-featured">Featured</span>}<StatusBadge status={plan.active ? "Active" : "Inactive"} /></div>
                   <p>{plan.description || "No description provided."}</p>
-                  <strong>{currency(plan.price)} <small>/ {plan.billingInterval === "monthly" ? "month" : "year"}</small></strong>
+                  <strong>{currency(plan.price)} <small>/ {billingDaysText(plan.billingDays, plan.billingInterval)}</small></strong>
                 </div>
                 <div className="plan-item-actions"><button className="button button-secondary button-small" onClick={() => editPlan(plan)}>Edit</button><button className="button button-secondary button-small" onClick={() => togglePlan(plan)}>{plan.active ? "Deactivate" : "Activate"}</button></div>
               </article>
@@ -1069,7 +1080,7 @@ function Dialog({ dialog, close, approveRequest, renewLicense, createRequest, sa
     business: dialog.client.business,
     phone: dialog.client.phone || "",
     plan: dialog.client.plan || "Annual",
-    billingInterval: dialog.client.billingInterval || "yearly",
+    billingDays: String(getBillingDays(dialog.client.billingDays, dialog.client.billingInterval)),
     amount: String(dialog.client.amount ?? 0),
     paid: String(dialog.client.paid ?? 0),
     validFrom: dialog.client.validFrom,
@@ -1099,7 +1110,7 @@ function Dialog({ dialog, close, approveRequest, renewLicense, createRequest, sa
             <label>Email / license identity<input type="email" value={dialog.client.email} readOnly /></label>
             <label>Phone<input maxLength="30" name="phone" value={clientForm.phone} onChange={onClientChange} /></label>
             <label>Plan name<input required minLength="1" maxLength="80" name="plan" value={clientForm.plan} onChange={onClientChange} /></label>
-            <label>Billing interval<select name="billingInterval" value={clientForm.billingInterval} onChange={onClientChange}><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
+            <label>Billing interval (days)<input required type="number" min="1" max="36500" step="1" name="billingDays" value={clientForm.billingDays} onChange={onClientChange} /></label>
             <label>Subscription amount<input required type="number" min="0" step="0.01" name="amount" value={clientForm.amount} onChange={onClientChange} /></label>
             <label>Amount paid<input required type="number" min="0" max={clientForm.amount} step="0.01" name="paid" value={clientForm.paid} onChange={onClientChange} /></label>
             <label>Valid from<input required type="date" name="validFrom" value={clientForm.validFrom} onChange={onClientChange} /></label>
@@ -1113,7 +1124,7 @@ function Dialog({ dialog, close, approveRequest, renewLicense, createRequest, sa
           <div className="modal-header"><div><span className="eyebrow">APPROVE SUBSCRIPTION</span><h2>Set price and issue license</h2><p>Approve {dialog.request.business} and issue a real license for {dialog.request.email}.</p></div><button type="button" className="icon-button" onClick={close} aria-label="Close"><X size={19} /></button></div>
           <div className="approval-summary"><div className={`avatar ${avatarColor(dialog.request.business)}`}>{dialog.request.business.slice(0, 1)}</div><div><strong>{dialog.request.business}</strong><span>{dialog.request.name} · {dialog.request.email}</span></div></div>
           {(dialog.request.businessType || dialog.request.address || dialog.request.storeEmail) && <div className="approval-registration-details"><strong>{dialog.request.businessType || "Business type not provided"}</strong><span>{dialog.request.storeEmail || "Store email not provided"} · {dialog.request.phone || "Store phone not provided"}</span><span>{dialog.request.address || "Address not provided"}{dialog.request.city ? `, ${dialog.request.city}` : ""}</span>{dialog.request.storeLogo && <img src={`${API_URL}${dialog.request.storeLogo}`} alt={`${dialog.request.business} logo`} />}</div>}
-          <p className="approval-plan">Selected plan: <strong>{dialog.request.plan}</strong> · {dialog.request.billingInterval || "yearly"}{dialog.request.planPrice != null && <> · Listed price {currency(dialog.request.planPrice)}</>}</p>
+          <p className="approval-plan">Selected plan: <strong>{dialog.request.plan}</strong> · {billingDaysText(dialog.request.billingDays, dialog.request.billingInterval)}{dialog.request.planPrice != null && <> · Listed price {currency(dialog.request.planPrice)}</>}</p>
           <label className="modal-label">Final subscription amount<input required type="number" min="0" value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
           <label className="modal-label">Amount paid now<input required type="number" min="0" max={amount || undefined} value={paidNow} onChange={(event) => setPaidNow(event.target.value)} /></label>
           <div className="credential-notice"><KeyRound size={17} /><span>A new registration number and license key will be generated. The key is shown once after approval; copy it and send it securely to the customer admin.</span></div>
@@ -1122,10 +1133,10 @@ function Dialog({ dialog, close, approveRequest, renewLicense, createRequest, sa
       ) : (
         <div className="modal-card" role="dialog" aria-modal="true">
           <div className="modal-header"><div><span className="eyebrow">SUBSCRIPTION</span><h2>Renew license</h2><p>Extend platform access for {dialog.client.business}.</p></div><button className="icon-button" onClick={close} aria-label="Close"><X size={19} /></button></div>
-          <div className="renewal-dates"><div><small>Current expiry</small><strong>{shortDate(dialog.client.validTill)}</strong></div><ArrowRight size={17} /><div><small>New expiry</small><strong>{shortDate(nextBillingPeriod(dialog.client.validTill && new Date(`${dialog.client.validTill}T00:00:00`) > new Date() ? dialog.client.validTill : new Date().toISOString().slice(0, 10), dialog.client.billingInterval))}</strong></div></div>
+          <div className="renewal-dates"><div><small>Current expiry</small><strong>{shortDate(dialog.client.validTill)}</strong></div><ArrowRight size={17} /><div><small>New expiry</small><strong>{shortDate(nextBillingPeriod(dialog.client.validTill && new Date(`${dialog.client.validTill}T00:00:00`) > new Date() ? dialog.client.validTill : new Date().toISOString().slice(0, 10), getBillingDays(dialog.client.billingDays, dialog.client.billingInterval)))}</strong></div></div>
           <label className="modal-label">Renewal amount<input type="number" min="0" value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
           <label className="modal-label">Amount paid now<input type="number" min="0" value={paidNow} onChange={(event) => setPaidNow(event.target.value)} /></label>
-          <div className="credential-notice"><Clock3 size={17} /><span>Renewal is stored in the database and extends access for one {dialog.client.billingInterval === "monthly" ? "month" : "year"}.</span></div>
+          <div className="credential-notice"><Clock3 size={17} /><span>Renewal is stored in the database and extends access for {billingDaysText(dialog.client.billingDays, dialog.client.billingInterval)}.</span></div>
           <div className="modal-footer"><button className="button button-secondary" onClick={close}>Cancel</button><button className="button button-primary" onClick={() => renewLicense(dialog.client, amount, paidNow)}><Check size={16} /> Confirm renewal</button></div>
         </div>
       )}
