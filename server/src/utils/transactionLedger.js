@@ -2,6 +2,7 @@ const PurchaseDtl = require("../models/PurchaseDtl");
 const PurchaseTrn = require("../models/PurchaseTrn");
 const SalesDtl = require("../models/SalesDtl");
 const SalesTrn = require("../models/SalesTrn");
+const { getDocumentTransactionModels } = require("../models/DocumentTransaction");
 
 const isPurchaseDocument = (type) => type.startsWith("Purchase");
 const lineTotal = (item) => Number(item.total ?? (Number(item.amount || 0) + Number(item.taxAmount || 0))) || 0;
@@ -63,9 +64,76 @@ const totalsForDocument = (items) => ({
   total: Number(items.reduce((sum, item) => sum + lineTotal(item), 0).toFixed(2)),
 });
 
+const createDedicatedDocumentTransaction = async (document, options = {}) => {
+  const models = getDocumentTransactionModels(document.documentType);
+  if (!models) return null;
+  const { Header, Detail } = models;
+  const existing = await Header.findOne(options.transactionReturn
+    ? { transactionReturn: options.transactionReturn }
+    : { transactionDocument: document._id });
+  if (existing) return existing;
+  const items = document.items || [];
+  const summary = totalsForDocument(items);
+  const header = await Header.create({
+    documentNumber: document.documentNumber || document.returnNumber,
+    documentType: document.documentType,
+    transactionDocument: options.transactionReturn ? undefined : document._id,
+    transactionReturn: options.transactionReturn,
+    sourceDocument: document.sourceDocument,
+    convertedDocument: document.convertedDocument,
+    vendor: document.vendor,
+    customer: document.customer,
+    partyName: document.partyName || document.customerName || "",
+    location: document.location,
+    documentDate: document.documentDate || document.invoiceDate,
+    referenceNumber: document.referenceNumber || document.sourceEntryNo || "",
+    notes: document.notes || document.reason || "",
+    status: document.status || "Completed",
+    lineCount: summary.lineCount,
+    subtotal: summary.amount,
+    discount: Number(items.reduce((sum, item) => sum + (Number(item.discount) || 0), 0).toFixed(2)),
+    tax: summary.taxAmount,
+    total: summary.total,
+    createdBy: document.createdBy,
+  });
+  try {
+    await Detail.insertMany(items.map((item, index) => ({
+      transaction: header._id,
+      transactionDocument: options.transactionReturn ? undefined : document._id,
+      sourceItemIndex: item.sourceItemIndex ?? index,
+      product: item.product,
+      productName: item.productName,
+      variant: item.variant || "",
+      batchNumber: item.batchNumber || "",
+      expiryDate: item.expiryDate,
+      mrp: Number(item.mrp) || 0,
+      quantity: Number(item.quantity) || 0,
+      freeQuantity: Number(item.freeQuantity) || 0,
+      rate: Number(item.rate ?? item.unitRate ?? item.unitPrice) || 0,
+      unitPrice: Number(item.unitPrice ?? item.unitRate ?? item.rate) || 0,
+      discount: Number(item.discount) || 0,
+      taxCode: item.taxCode || "",
+      taxRate: Number(item.taxRate) || 0,
+      taxAmount: Number(item.taxAmount) || 0,
+      amount: lineAmount(item),
+      total: lineTotal(item),
+      ...(item.purchase ? { purchase: item.purchase } : {}),
+      ...(item.purchaseBatches ? { purchaseBatches: item.purchaseBatches } : {}),
+    })));
+  } catch (error) {
+    await Detail.deleteMany({ transaction: header._id });
+    await Header.deleteOne({ _id: header._id });
+    if (error.code === 11000) return Header.findOne(options.transactionReturn
+      ? { transactionReturn: options.transactionReturn }
+      : { transactionDocument: document._id });
+    throw error;
+  }
+  return header;
+};
+
 const createPurchaseDocumentLedger = async (document) => {
   const existing = await PurchaseTrn.findOne({ transactionDocument: document._id });
-  if (existing) return existing;
+  if (existing) { await createDedicatedDocumentTransaction(document); return existing; }
 
   const summary = totalsForDocument(document.items);
   let header;
@@ -88,6 +156,7 @@ const createPurchaseDocumentLedger = async (document) => {
     await PurchaseDtl.insertMany(document.items.map((item, index) => (
       purchaseDetailFields(header._id, document.documentType, item, index)
     )));
+    await createDedicatedDocumentTransaction(document);
     return header;
   } catch (error) {
     if (header) {
@@ -103,7 +172,7 @@ const createPurchaseDocumentLedger = async (document) => {
 
 const createSalesDocumentLedger = async (document) => {
   const existing = await SalesTrn.findOne({ transactionDocument: document._id });
-  if (existing) return existing;
+  if (existing) { await createDedicatedDocumentTransaction(document); return existing; }
 
   const summary = totalsForDocument(document.items);
   let header;
@@ -132,6 +201,7 @@ const createSalesDocumentLedger = async (document) => {
     await SalesDtl.insertMany(document.items.map((item, index) => (
       salesDetailFields(header._id, document.documentType, item, index)
     )));
+    await createDedicatedDocumentTransaction(document);
     return header;
   } catch (error) {
     if (header) {
@@ -200,7 +270,13 @@ const createReturnLedger = async (entry) => {
   const headerModel = purchase ? PurchaseTrn : SalesTrn;
   const detailModel = purchase ? PurchaseDtl : SalesDtl;
   const existing = await headerModel.findOne({ transactionReturn: entry._id });
-  if (existing) return existing;
+  if (existing) {
+    await createDedicatedDocumentTransaction({
+      ...entry.toObject(), documentNumber: entry.returnNumber, documentType: entry.type,
+      documentDate: entry.invoiceDate, items: entry.items,
+    }, { transactionReturn: entry._id });
+    return existing;
+  }
 
   const items = entry.items || [];
   const summary = totalsForDocument(items);
@@ -253,6 +329,10 @@ const createReturnLedger = async (entry) => {
         }, item.sourceItemIndex ?? index)
       )));
     }
+    await createDedicatedDocumentTransaction({
+      ...entry.toObject(), documentNumber: entry.returnNumber, documentType: entry.type,
+      documentDate: entry.invoiceDate, items: entry.items,
+    }, { transactionReturn: entry._id });
     return header;
   } catch (error) {
     if (header) {
@@ -269,11 +349,14 @@ const createReturnLedger = async (entry) => {
 const updateTransactionDocumentLedger = async (document, updates) => {
   if (!document) return null;
   const model = isPurchaseDocument(document.documentType) ? PurchaseTrn : SalesTrn;
-  return model.findOneAndUpdate(
+  const updated = await model.findOneAndUpdate(
     { transactionDocument: document._id },
     { $set: updates },
     { new: true, runValidators: true },
   );
+  const dedicated = getDocumentTransactionModels(document.documentType);
+  if (dedicated) await dedicated.Header.findOneAndUpdate({ transactionDocument: document._id }, { $set: updates }, { new: true, runValidators: true });
+  return updated;
 };
 
 module.exports = {
@@ -281,6 +364,7 @@ module.exports = {
   createReturnLedger,
   createSalesDocumentLedger,
   createSalesInvoiceLedger,
+  createDedicatedDocumentTransaction,
   purchaseDetailFields,
   salesDetailFields,
   updateTransactionDocumentLedger,
