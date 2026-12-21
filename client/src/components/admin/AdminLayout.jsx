@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, ChevronDown, LogOut, Menu, Moon, Search, Store, Sun, X } from "lucide-react";
+import { Bell, Boxes, ChevronDown, ClipboardList, LogOut, Menu, Moon, Package, RefreshCw, Search, Store, Sun, Truck, Warehouse, X } from "lucide-react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import {
@@ -21,6 +21,7 @@ const navigationSections = [
 const AdminLayout = () => {
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [workspace, setWorkspace] = useState(() => localStorage.getItem("e-cart-workspace") || "admin");
   const [expandedMenu, setExpandedMenu] = useState(() => {
     const path = location.pathname;
     if (path === "/admin/reports" || path.startsWith("/admin/reports/")) return "/admin/reports";
@@ -44,6 +45,12 @@ const AdminLayout = () => {
   const requestedAdminPath = useRef(`${location.pathname}${location.search}`);
   const logout = async () => { await fetch(apiUrl("/api/auth/logout"), { method: "POST", credentials: "include" }); navigate("/admin/login", { replace: true }); };
   const toggleDarkMode = () => setDarkMode((current) => { const next = !current; localStorage.setItem("e-mart-admin-dark", String(next)); return next; });
+  const switchWorkspace = (next) => {
+    setWorkspace(next);
+    localStorage.setItem("e-cart-workspace", next);
+    setSidebarOpen(false);
+    navigate(next === "erp" ? "/admin/erp" : "/admin");
+  };
 
   useEffect(() => {
     const handleShortcut = (event) => {
@@ -160,17 +167,27 @@ const AdminLayout = () => {
     return requiredPermissions.some((permission) => adminUser.menuPermissions.includes(permission));
   };
   const hasMenuAccess = (item) => hasOwnMenuAccess(item) || Boolean(item.children?.some(hasOwnMenuAccess));
-  const visibleNavigation = adminUser.subscription?.active ? adminNavigation.filter(hasMenuAccess) : [];
+  const erpNavigation = [
+    { label: "ERP overview", to: "/admin/erp", icon: Boxes, section: "dashboard", roles: ["admin", "manager", "user"] },
+    { label: "Stock & inventory", to: "/admin/inventory", icon: Warehouse, section: "operations", roles: ["admin", "manager", "user"] },
+    { label: "Stock in · Purchase", to: "/admin/purchase-entry", icon: Package, section: "operations", roles: ["admin", "manager", "user"] },
+    { label: "Stock out · Sales", to: "/admin/pos", icon: RefreshCw, section: "operations", roles: ["admin", "manager", "user"] },
+    { label: "Purchase orders", to: "/admin/purchase-order", icon: ClipboardList, section: "operations", roles: ["admin", "manager", "user"] },
+    { label: "Suppliers", to: "/admin/vendors", icon: Truck, section: "masters", roles: ["admin", "manager", "user"] },
+    { label: "Stock reports", to: "/admin/reports", icon: ClipboardList, section: "reports", roles: ["admin", "manager", "user"] },
+  ];
+  const activeNavigation = workspace === "erp" ? erpNavigation : adminNavigation;
+  const visibleNavigation = adminUser.subscription?.active ? activeNavigation.filter(hasMenuAccess) : [];
   const visibleNavigationSections = navigationSections
     .map((section) => ({
       ...section,
       items: visibleNavigation.filter((item) => (item.section || "tools") === section.id),
     }))
     .filter((section) => section.items.length > 0);
-  const visibleSecondaryNavigation = adminSecondaryNavigation.filter((item) => (
+  const visibleSecondaryNavigation = (workspace === "erp" ? [] : adminSecondaryNavigation).filter((item) => (
     hasMenuAccess(item) && (adminUser.subscription?.active || item.to === "/admin/subscription-registration")
   ));
-  const navigationItems = adminNavigation.flatMap((item) => [item, ...(item.children || [])]);
+  const navigationItems = [...adminNavigation, ...erpNavigation].flatMap((item) => [item, ...(item.children || [])]);
   const availableMenus = [...navigationItems, ...adminSecondaryNavigation];
   const currentMenu = availableMenus
     .filter((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))
@@ -262,13 +279,13 @@ const AdminLayout = () => {
         }`}
       >
         <div className="admin-brand-header flex h-20 items-center justify-between border-b border-[#24476b] bg-[#102f52] px-5">
-          <NavLink to="/admin" className="flex items-center gap-3">
+          <NavLink to={workspace === "erp" ? "/admin/erp" : "/admin"} className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 text-xl font-bold text-white shadow-md shadow-blue-950/30">
               {!isStoreSetup && store.logoUrl ? <img src={store.logoUrl} alt="" className="h-full w-full object-contain" /> : <Store className="h-5 w-5" />}
             </span>
             <span>
               <strong className="block max-w-[150px] truncate text-sm text-white">{isStoreSetup ? "E-Cart" : store.name}</strong>
-              <small className="text-[11px] font-medium uppercase tracking-wider text-sky-200/70">Admin console</small>
+              <small className="text-[11px] font-medium uppercase tracking-wider text-sky-200/70">{workspace === "erp" ? "ERP operations" : "Admin console"}</small>
             </span>
           </NavLink>
           <button type="button" onClick={() => setSidebarOpen(false)} className="text-slate-300 lg:hidden" aria-label="Close sidebar">
@@ -309,6 +326,12 @@ const AdminLayout = () => {
             <button type="button" onClick={() => setSidebarOpen(true)} className="rounded-lg p-2 text-white/80 hover:bg-white/10 lg:hidden" aria-label="Open navigation">
               <Menu className="h-5 w-5" />
             </button>
+            <label className="flex h-10 items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 text-xs font-semibold text-white">
+              <span className="hidden text-white/60 sm:inline">WORKSPACE</span>
+              <select aria-label="Switch workspace" value={workspace} onChange={(event) => switchWorkspace(event.target.value)} className="max-w-32 bg-transparent text-sm font-semibold text-white outline-none [&>option]:text-slate-900">
+                <option value="admin">Admin Panel</option><option value="erp">ERP Operations</option>
+              </select>
+            </label>
             <div className="relative hidden md:block md:w-80" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false); }}>
               <div className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 transition ${searchOpen ? "border-sky-300 bg-white/15 ring-2 ring-sky-300/20" : "border-white/15 bg-white/10"}`}>
                 <Search className="h-4 w-4 shrink-0 text-white/60" />
@@ -342,7 +365,7 @@ const AdminLayout = () => {
               </div>}
             </div>
           </div>
-          <div className="hidden min-w-0 flex-1 px-6 lg:block">
+            <div className="hidden min-w-0 flex-1 px-6 lg:block">
             <p className="truncate text-sm font-semibold">{currentMenu?.label || "Admin overview"}</p>
             <p className="mt-0.5 text-[11px] text-sky-100/65">E-Cart management</p>
           </div>
