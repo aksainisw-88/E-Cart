@@ -38,6 +38,7 @@ const menuPermissionSchema = z.array(z.enum([
   "/admin/sales-transactions",
   "/admin/products",
   "/admin/inventory",
+  "/admin/stock-transfers",
   "/admin/categories",
   "/admin/tax-categories",
   "/admin/users",
@@ -58,7 +59,7 @@ const menuPermissionSchema = z.array(z.enum([
   "/admin/settings",
   "/admin/stores",
   "/admin/transaction-returns",
-])).max(24);
+])).max(25);
 const adminOnlyMenus = ["/admin", "/admin/tax-categories", "/admin/transaction-series", "/admin/users", "/admin/store", "/admin/stores", "/admin/testimonials", "/admin/hero-slider", "/admin/store/delivery", "/admin/offers", "/admin/support", "/admin/settings"];
 const withRoleMenuValidation = (schema) => schema.superRefine((data, context) => {
   if (data.role === "admin") return;

@@ -100,7 +100,11 @@ app.use("/api/orders", requireAuth, requireAnyMenuPermission((request) => {
 }), orderRoutes);
 app.use("/api/addresses", requireAuth, addressRoutes);
 app.use("/api/stores", storeLocationRoutes);
-app.use("/api/inventory", requireAuth, requireAnyRole("admin", "manager", "user"), requireAnyMenuPermission("/admin/inventory"), inventoryRoutes);
+app.use("/api/inventory", requireAuth, requireAnyRole("admin", "manager", "user"), requireAnyMenuPermission((request) => {
+  if (request.path === "/transfers" || request.path === "/transfer-locations") return ["/admin/stock-transfers"];
+  if (request.method === "GET" && request.path === "/") return ["/admin/inventory", "/admin/stock-transfers"];
+  return ["/admin/inventory"];
+}), inventoryRoutes);
 app.use("/api/pos", requireAuth, requireAnyRole("admin", "manager", "user"), requireAnyMenuPermission("/admin/pos"), posRoutes);
 app.use("/api/tax-categories", requireAuth, requireAnyRole("admin", "manager", "user"), requireAnyMenuPermission((request) => {
   if (request.method !== "GET") return ["/admin/tax-categories"];

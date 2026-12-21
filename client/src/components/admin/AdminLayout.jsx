@@ -172,7 +172,7 @@ const AdminLayout = () => {
   const erpNavigation = [
     { label: "ERP overview", to: "/admin/erp", icon: Boxes, section: "dashboard", roles: ["admin", "manager", "user"] },
     { label: "Stock & inventory", to: "/admin/inventory", icon: Warehouse, section: "operations", roles: ["admin", "manager", "user"] },
-    { label: "Stock transfers", to: "/admin/stock-transfers", icon: ArrowRightLeft, section: "operations", permission: "/admin/inventory", roles: ["admin", "manager", "user"] },
+    { label: "Stock transfers", to: "/admin/stock-transfers", icon: ArrowRightLeft, section: "operations", permission: "/admin/stock-transfers", roles: ["admin", "manager", "user"] },
     { label: "Stock in · Purchase", to: "/admin/purchase-entry", icon: Package, section: "operations", roles: ["admin", "manager", "user"] },
     { label: "Stock out · Sales", to: "/admin/pos", icon: RefreshCw, section: "operations", roles: ["admin", "manager", "user"] },
     { label: "Purchase orders", to: "/admin/purchase-order", icon: ClipboardList, section: "operations", roles: ["admin", "manager", "user"] },
