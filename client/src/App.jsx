@@ -41,6 +41,7 @@ import AdminTransactionSeries from "./pages/AdminTransactionSeries";
 import AdminTransactionDocuments from "./pages/AdminTransactionDocuments";
 import AdminSettlementEntry from "./pages/AdminSettlementEntry";
 import ErpDashboard from "./pages/ErpDashboard";
+import AdminStockTransfers from "./pages/AdminStockTransfers";
 import TenantPathEntry from "./components/TenantPathEntry";
 
 const RequireCustomerAuth = ({ children }) => {
@@ -101,6 +102,7 @@ function App() {
         <Route path="/admin/:tenantSlug" element={<TenantPathEntry redirectTo="/admin" />} />
         <Route path="/admin" element={<AdminLayout />}>
           <Route path="erp" element={<ErpDashboard />} />
+          <Route path="stock-transfers" element={<AdminStockTransfers />} />
           <Route path="store-setup" element={<AdminStoreSetup />} />
           <Route path="database-setup" element={<AdminDatabaseSetup />} />
           <Route path="subscription-registration" element={<AdminSection section="settings" />} />

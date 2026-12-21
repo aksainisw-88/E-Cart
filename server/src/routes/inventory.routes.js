@@ -1,9 +1,13 @@
 const express = require("express");
+const mongoose = require("mongoose");
+const { randomUUID } = require("crypto");
 const { z } = require("zod");
 
 const Product = require("../models/Product");
 const Purchase = require("../models/Purchase");
 const StoreLocation = require("../models/StoreLocation");
+const StockTransfer = require("../models/StockTransfer");
+const StockTransferDtl = require("../models/StockTransferDtl");
 
 const router = express.Router();
 const locationStockSchema = z.object({
@@ -37,6 +41,112 @@ const toLocationProduct = (product, locationId, isDefault = false) => {
     })),
   };
 };
+
+const transferSchema = z.object({
+  sourceLocation: z.string().regex(/^[a-f\d]{24}$/i),
+  destinationLocation: z.string().regex(/^[a-f\d]{24}$/i),
+  transferDate: z.coerce.date().optional(),
+  notes: z.string().trim().max(500).optional().default(""),
+  items: z.array(z.object({
+    product: z.string().regex(/^[a-f\d]{24}$/i),
+    variant: z.string().trim().max(120).optional().default(""),
+    quantity: z.coerce.number().int().positive(),
+  })).min(1).max(100),
+});
+
+router.get("/transfer-locations", async (_request, response, next) => {
+  try {
+    const locations = await StoreLocation.find({ active: true }).select("name city isDefault").sort({ name: 1 }).lean();
+    response.json({ success: true, data: locations });
+  } catch (error) { next(error); }
+});
+
+router.get("/transfers", async (request, response, next) => {
+  try {
+    const locationId = request.user.locationId || "";
+    const filter = locationId ? { $or: [{ sourceLocation: locationId }, { destinationLocation: locationId }] } : {};
+    const transfers = await StockTransfer.find(filter)
+      .populate("sourceLocation", "name")
+      .populate("destinationLocation", "name")
+      .populate("createdBy", "name")
+      .sort({ transferDate: -1, createdAt: -1 }).limit(100).lean();
+    const lines = await StockTransferDtl.find({ transfer: { $in: transfers.map((entry) => entry._id) } }).lean();
+    const byTransfer = new Map();
+    for (const line of lines) {
+      const key = line.transfer.toString();
+      byTransfer.set(key, [...(byTransfer.get(key) || []), line]);
+    }
+    response.json({ success: true, data: transfers.map((entry) => ({ ...entry, items: byTransfer.get(entry._id.toString()) || [] })) });
+  } catch (error) { next(error); }
+});
+
+router.post("/transfers", async (request, response, next) => {
+  const parsed = transferSchema.safeParse(request.body);
+  if (!parsed.success) return response.status(400).json({ success: false, message: "Choose source and destination locations and add at least one valid product." });
+  const data = parsed.data;
+  if (data.sourceLocation === data.destinationLocation) return response.status(400).json({ success: false, message: "Source and destination locations must be different." });
+  if (request.user.locationId && data.sourceLocation !== request.user.locationId) return response.status(403).json({ success: false, message: "You can only transfer stock from your assigned location." });
+  const session = await mongoose.startSession();
+  try {
+    let createdTransfer;
+    await session.withTransaction(async () => {
+      const locations = await StoreLocation.find({ _id: { $in: [data.sourceLocation, data.destinationLocation] }, active: true }).session(session).lean();
+      if (locations.length !== 2) throw Object.assign(new Error("Both transfer locations must be active."), { statusCode: 400 });
+      const locationMap = new Map(locations.map((location) => [location._id.toString(), location]));
+      const grouped = new Map();
+      for (const item of data.items) {
+        const key = `${item.product}:${item.variant.trim().toLowerCase()}`;
+        const previous = grouped.get(key);
+        if (previous) previous.quantity += item.quantity;
+        else grouped.set(key, { ...item, variant: item.variant.trim(), quantity: item.quantity });
+      }
+      const lines = [];
+      for (const item of grouped.values()) {
+        const product = await Product.findById(item.product).session(session);
+        if (!product) throw Object.assign(new Error("A selected product no longer exists."), { statusCode: 404 });
+        if (!product.locationStock.length && Number(product.stock) > 0 && locationMap.get(data.sourceLocation).isDefault) {
+          product.locationStock.push({ location: data.sourceLocation, quantity: Number(product.stock) });
+        }
+        const source = product.locationStock.find((entry) => entry.location.toString() === data.sourceLocation);
+        const available = Number(source?.quantity || 0);
+        if (available < item.quantity) throw Object.assign(new Error(`Insufficient stock for ${product.name}. Available: ${available}.`), { statusCode: 409 });
+        if (item.variant) {
+          const variant = product.variants.find((entry) => entry.name.toLowerCase() === item.variant.toLowerCase() || entry.sku.toLowerCase() === item.variant.toLowerCase() || entry._id.toString() === item.variant);
+          if (!variant) throw Object.assign(new Error(`Variant ${item.variant} does not belong to ${product.name}.`), { statusCode: 400 });
+          const sourceVariant = variant.locationStock.find((entry) => entry.location.toString() === data.sourceLocation);
+          const variantAvailable = Number(sourceVariant?.quantity || 0);
+          if (variantAvailable < item.quantity) throw Object.assign(new Error(`Insufficient stock for ${product.name} (${variant.name}). Available: ${variantAvailable}.`), { statusCode: 409 });
+          sourceVariant.quantity -= item.quantity;
+          let destinationVariant = variant.locationStock.find((entry) => entry.location.toString() === data.destinationLocation);
+          if (!destinationVariant) { variant.locationStock.push({ location: data.destinationLocation, quantity: 0 }); destinationVariant = variant.locationStock.at(-1); }
+          destinationVariant.quantity += item.quantity;
+          item.variant = variant.name;
+        }
+        source.quantity -= item.quantity;
+        let destination = product.locationStock.find((entry) => entry.location.toString() === data.destinationLocation);
+        if (!destination) { product.locationStock.push({ location: data.destinationLocation, quantity: 0 }); destination = product.locationStock.at(-1); }
+        destination.quantity += item.quantity;
+        product.stock = product.locationStock.reduce((sum, entry) => sum + (Number(entry.quantity) || 0), 0);
+        await product.save({ session });
+        lines.push({ product: product._id, productName: product.name, variant: item.variant, quantity: item.quantity });
+      }
+      [createdTransfer] = await StockTransfer.create([{
+        transferNumber: `ST-${new Date(data.transferDate || Date.now()).getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`,
+        sourceLocation: data.sourceLocation,
+        destinationLocation: data.destinationLocation,
+        transferDate: data.transferDate || new Date(),
+        notes: data.notes,
+        createdBy: request.user.id,
+        lineCount: lines.length,
+      }], { session });
+      await StockTransferDtl.insertMany(lines.map((line) => ({ ...line, transfer: createdTransfer._id })), { session });
+    });
+    const result = await StockTransfer.findById(createdTransfer._id).populate("sourceLocation", "name").populate("destinationLocation", "name").lean();
+    const items = await StockTransferDtl.find({ transfer: createdTransfer._id }).lean();
+    response.status(201).json({ success: true, data: { ...result, items } });
+  } catch (error) { next(error); }
+  finally { await session.endSession(); }
+});
 
 router.get("/", async (request, response, next) => {
   try {

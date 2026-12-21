@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, Boxes, ChevronDown, ClipboardList, LogOut, Menu, Moon, Package, RefreshCw, Search, Store, Sun, Truck, Warehouse, X } from "lucide-react";
+import { ArrowRightLeft, Bell, Boxes, ChevronDown, ClipboardList, LogOut, Menu, Moon, Package, RefreshCw, Search, Store, Sun, Truck, Warehouse, X } from "lucide-react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import {
@@ -170,6 +170,7 @@ const AdminLayout = () => {
   const erpNavigation = [
     { label: "ERP overview", to: "/admin/erp", icon: Boxes, section: "dashboard", roles: ["admin", "manager", "user"] },
     { label: "Stock & inventory", to: "/admin/inventory", icon: Warehouse, section: "operations", roles: ["admin", "manager", "user"] },
+    { label: "Stock transfers", to: "/admin/stock-transfers", icon: ArrowRightLeft, section: "operations", roles: ["admin", "manager", "user"] },
     { label: "Stock in · Purchase", to: "/admin/purchase-entry", icon: Package, section: "operations", roles: ["admin", "manager", "user"] },
     { label: "Stock out · Sales", to: "/admin/pos", icon: RefreshCw, section: "operations", roles: ["admin", "manager", "user"] },
     { label: "Purchase orders", to: "/admin/purchase-order", icon: ClipboardList, section: "operations", roles: ["admin", "manager", "user"] },
