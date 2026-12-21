@@ -40,6 +40,8 @@ const AdminLayout = () => {
   const adminSearchRef = useRef(null);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem("e-mart-admin-dark") === "true");
   const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   const store = useStore();
   const isStoreSetup = location.pathname === "/admin/store-setup";
   const requestedAdminPath = useRef(`${location.pathname}${location.search}`);
@@ -77,27 +79,27 @@ const AdminLayout = () => {
       .then(({ user, onboardingComplete, databaseSetupComplete }) => {
         if (!active) return;
         if (!["admin", "manager", "user"].includes(user.role)) {
-          navigate("/admin/login", { replace: true, state: { from: requestedAdminPath.current } });
+          navigateRef.current("/admin/login", { replace: true, state: { from: requestedAdminPath.current } });
           return;
         }
         setAdminUser(user);
         setAuthState("authorized");
         if (!onboardingComplete) {
-          navigate("/admin/store-setup", { replace: true });
+          navigateRef.current("/admin/store-setup", { replace: true });
         } else if (!databaseSetupComplete) {
-          navigate("/admin/database-setup", { replace: true });
+          navigateRef.current("/admin/database-setup", { replace: true });
         } else if (!user.subscription?.active) {
-          navigate("/admin/subscription-registration", { replace: true });
+          navigateRef.current("/admin/subscription-registration", { replace: true });
         } else if (requestedAdminPath.current.split("?")[0] === "/admin/store-setup") {
-          navigate("/admin", { replace: true });
+          navigateRef.current("/admin", { replace: true });
         }
       })
       .catch(() => {
-        if (active) navigate("/admin/login", { replace: true, state: { from: requestedAdminPath.current } });
+        if (active) navigateRef.current("/admin/login", { replace: true, state: { from: requestedAdminPath.current } });
       });
 
     return () => { active = false; };
-  }, [navigate]);
+  }, []);
 
   useEffect(() => {
     if (!adminUser?.subscription?.active) return;
